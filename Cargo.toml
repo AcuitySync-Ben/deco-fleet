@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = ["sim", "headless"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+rust-version = "1.84"
+publish = false
+
+# Overflow is a bug in a deterministic sim. Keep the checks on in every
+# profile so debug and release can never disagree silently.
+[profile.dev]
+opt-level = 2
+overflow-checks = true
+
+[profile.release]
+opt-level = 3
+overflow-checks = true
+debug = false
+lto = "thin"
+codegen-units = 1
+
+[profile.test]
+opt-level = 2
+overflow-checks = true

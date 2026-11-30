@@ -1,0 +1,11 @@
+[package]
+name = "sim"
+description = "Deterministic fixed-point simulation core (Phase 0 test bed)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Pure-Rust build: no C compiler needed on any runner, no network, no I/O.
+blake3 = { version = "1.8", default-features = false, features = ["pure"] }

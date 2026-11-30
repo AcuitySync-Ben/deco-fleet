@@ -1,0 +1,33 @@
+# Session capture, 2026-11-30, Phase 0 part one (no graphics yet, so the capture is the suite output)
+# Machine: cloud Linux VM, Intel(R) Xeon(R) Processor @ 2.10GHz, 2 cores. NOT Ben's Ryzen 5 2600.
+
+$ deco-headless bench
+benchmark: 2000 measured ticks per scenario after 200 warm-up ticks, one thread
+(nobody dies and every ship fires constantly, so counts stay at worst case)
+300 ships, ~3,000 projectiles: 4594 ticks/s | per tick: mean 0.217 ms, p99 0.493 ms, worst 3.580 ms | measured avg 300 ships, 3106 projectiles | 229x real time
+    state check: c528f948a09ea89c17177461dc51b0c76ed8db255f07898b3abdafad8e739e66
+1,000 ships, ~3,000 projectiles: 1448 ticks/s | per tick: mean 0.690 ms, p99 0.981 ms, worst 2.225 ms | measured avg 1000 ships, 3434 projectiles | 72x real time
+    state check: 78e831dca63a9e08122d98837f7d20deec394fb7c719e35153a2766a5d4c5a90
+1,000 ships, ~10,000 projectiles: 1138 ticks/s | per tick: mean 0.878 ms, p99 1.301 ms, worst 2.185 ms | measured avg 1000 ships, 10450 projectiles | 56x real time
+    state check: ad3c6de9bea66dae7af4cf7b2c256cbce3f335bfc03f0a5338b9847d3b38adfa
+
+$ deco-headless check records records/GOLDEN.txt --repeat 100
+01-duel.dfr ticks=1531 final=0926458d7b73d659056f9eecf0250bc8f99ce701d7ad7b36f241fd93ecb18d79 chain=a0682ae3a65f90fca53dbbebeb475fe5e860cc83dc4e7f5397484813bf3ecb91
+02-standard-8v8.dfr ticks=5323 final=8f33de26af8dfc46b7ca8315f9d21daa4383d92c5f059fdbf76feebf0050e852 chain=16b5f1705fde7ef226014542a9ddd97bf979e851cadb56ba736d1dc5c6493e56
+03-junk-orders.dfr ticks=2382 final=a81cce61de1b7e50e3589c26c3186dd29756350eaec58b0bf48e5b656973836a chain=caaae22e3b03a063bde4dd6becfeed49efffe3dee0f26970cb203cfd0976fa98
+04-budget-300-hulls.dfr ticks=2400 final=5eed7375e403da80887c774267afe1fca5eee320abe3c57dc1cd72b9d15b929c chain=be2090d6f9d07531c09a4f3c2cdfa186dba4b1c5f9516a9c5e83d0ae6d4e5279
+all records match records/GOLDEN.txt (100 replay(s) each)
+
+$ deco-headless fuzz --matches 10000 --golden records/GOLDEN-FUZZ.txt
+fuzz matches=10000 seed-base=0 digest=0c7f61cb19e6ed06c6f3c3f0776d974aa1908ae90b29ec1f651d3fa2701421dd
+coverage: ticks=8930229 shots=3023492 hits=2235053 kills=95426 hull-contacts=3867775 orders-applied=3729498 orders-rejected=1042455 fought-to-a-finish=277
+every match: live run == replay from its record. 2 threads, 61 s
+digest matches records/GOLDEN-FUZZ.txt
+
+$ deco-headless replay records/01-duel.dfr | tail -6
+tick 1500 96c7d6f9d3fedecff47454b44567913ae89c5cae301b78344a35dd4836a55620
+tick 1520 a0ac5bc917532d24fb9ac09ae8f3ac0ceebc00b931e5f6073b9f152c1a3bd20e
+tick 1531 0926458d7b73d659056f9eecf0250bc8f99ce701d7ad7b36f241fd93ecb18d79
+end ticks=1531 outcome=Won(1) alive=2 shots=221 hits=192 kills=8 contacts=133 orders=171 rejected=0
+final 0926458d7b73d659056f9eecf0250bc8f99ce701d7ad7b36f241fd93ecb18d79
+chain a0682ae3a65f90fca53dbbebeb475fe5e860cc83dc4e7f5397484813bf3ecb91

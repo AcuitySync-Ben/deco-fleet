@@ -1,0 +1,72 @@
+# Determinism suite. Runs on every push and pull request; a change to the
+# simulation does not merge unless this is green.
+#
+# Each OS: build, unit tests, replay every committed record 100 times,
+# compare with the golden hashes, then play 10,000 fuzz matches and compare
+# their digest with the golden digest. The final job compares the two
+# operating systems' outputs byte for byte.
+name: determinism
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    name: suite (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup show
+      - name: Build
+        run: cargo build --release --locked
+      - name: No floating point in the simulation crate
+        run: cargo clippy --release --locked -p sim -- -D clippy::float_arithmetic -D clippy::float_cmp
+      - name: Unit tests and 100x replay of every record
+        run: cargo test --release --locked
+      - name: Records against golden hashes
+        run: |
+          mkdir -p out
+          cargo run --release --locked -q -p headless -- check records records/GOLDEN.txt
+          cargo run --release --locked -q -p headless -- hashes records > out/records.txt
+      - name: Fuzz, 10,000 AI-vs-AI matches, against golden digest
+        run: cargo run --release --locked -q -p headless -- fuzz --matches 10000 --golden records/GOLDEN-FUZZ.txt --out out/fuzz.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hashes-${{ matrix.os }}
+          path: out/
+          if-no-files-found: error
+
+  compare:
+    name: Windows == Linux
+    needs: suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: got
+      - name: Fail if any hash differs between operating systems
+        run: |
+          set -euo pipefail
+          for f in records.txt fuzz.txt; do
+            if ! cmp "got/hashes-ubuntu-latest/$f" "got/hashes-windows-latest/$f"; then
+              echo "::error::DESYNC between Linux and Windows in $f"
+              diff "got/hashes-ubuntu-latest/$f" "got/hashes-windows-latest/$f" | head -40 || true
+              exit 1
+            fi
+          done
+          echo "Linux and Windows agree on every record hash and all 10,000 fuzz matches."

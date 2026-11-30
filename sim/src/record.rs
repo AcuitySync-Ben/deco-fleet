@@ -1,0 +1,269 @@
+//! Match records: a config plus the list of orders, nothing else. Replaying
+//! a record reproduces the whole match.
+//!
+//! Phase 0 container format `DFR` version 0: little-endian binary, not yet
+//! signed and not frozen (formats freeze at the end of Phase 2).
+
+use crate::config::*;
+use crate::fx::{Fx, Vec2};
+use crate::order::{Order, OrderKind, TimedOrder};
+use crate::world::{Outcome, StateHash, World};
+
+pub const MAGIC: [u8; 4] = *b"DFR\0";
+pub const FORMAT_VERSION: u16 = 0;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Record {
+    pub config: MatchConfig,
+    /// Sorted by tick; ties keep their order.
+    pub orders: Vec<TimedOrder>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Summary {
+    pub ticks: u32,
+    pub outcome: Outcome,
+    pub final_hash: StateHash,
+    /// BLAKE3 over every periodic hash plus the final one, in order.
+    pub chain_digest: StateHash,
+    pub ships_alive: u32,
+    pub shots: u64,
+    pub hits: u64,
+    pub kills: u32,
+    pub ship_contacts: u64,
+    pub orders_applied: u64,
+    pub orders_rejected: u64,
+}
+
+/// Drives a world tick by tick, producing a hash every `HASH_INTERVAL`
+/// ticks and one for the final state. Used by replay and by live runs so
+/// both hash at exactly the same moments.
+pub struct Runner {
+    pub world: World,
+    chain: blake3::Hasher,
+}
+
+impl Runner {
+    pub fn new(config: MatchConfig) -> Result<Runner, &'static str> {
+        Ok(Runner { world: World::new(config)?, chain: blake3::Hasher::new() })
+    }
+
+    /// Step once. Returns a hash if this tick is a hash point.
+    pub fn step(&mut self, orders: &[Order]) -> Option<StateHash> {
+        self.world.step(orders);
+        if self.world.tick % HASH_INTERVAL == 0 || self.world.is_finished() {
+            let h = self.world.state_hash();
+            self.chain.update(&h);
+            Some(h)
+        } else {
+            None
+        }
+    }
+
+    pub fn finish(mut self) -> Summary {
+        let w = &mut self.world;
+        Summary {
+            ticks: w.tick,
+            outcome: w.outcome,
+            final_hash: w.state_hash(),
+            chain_digest: *self.chain.finalize().as_bytes(),
+            ships_alive: w.ships.iter().filter(|s| s.alive).count() as u32,
+            shots: w.counters.shots,
+            hits: w.counters.hits,
+            kills: w.counters.kills,
+            ship_contacts: w.counters.ship_contacts,
+            orders_applied: w.counters.orders_applied,
+            orders_rejected: w.counters.orders_rejected,
+        }
+    }
+}
+
+impl Record {
+    /// Play the record to the end. `on_hash(tick, hash)` is called at every
+    /// hash point.
+    pub fn replay(
+        &self,
+        mut on_hash: impl FnMut(u32, &StateHash),
+    ) -> Result<Summary, &'static str> {
+        let mut run = Runner::new(self.config.clone())?;
+        let mut next = 0usize;
+        let mut batch: Vec<Order> = Vec::new();
+        while !run.world.is_finished() {
+            let tick = run.world.tick;
+            batch.clear();
+            while next < self.orders.len() && self.orders[next].tick <= tick {
+                if self.orders[next].tick == tick {
+                    batch.push(self.orders[next].order);
+                }
+                next += 1;
+            }
+            if let Some(h) = run.step(&batch) {
+                on_hash(run.world.tick, &h);
+            }
+        }
+        Ok(run.finish())
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        let mut b = Vec::with_capacity(256 + self.orders.len() * 24);
+        b.extend_from_slice(&MAGIC);
+        b.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
+        b.extend_from_slice(&SIM_VERSION.to_le_bytes());
+        let c = &self.config;
+        b.extend_from_slice(&c.seed.to_le_bytes());
+        b.push(c.players);
+        b.extend_from_slice(&c.ships_per_player.to_le_bytes());
+        b.extend_from_slice(&c.max_ticks.to_le_bytes());
+        b.extend_from_slice(&c.ai_mask.to_le_bytes());
+        b.extend_from_slice(&c.tuning.map_half.to_le_bytes());
+        b.extend_from_slice(&c.tuning.ai_period.to_le_bytes());
+        for s in c.tuning.classes.iter() {
+            b.extend_from_slice(&s.radius.0.to_le_bytes());
+            b.extend_from_slice(&s.hp.to_le_bytes());
+            b.extend_from_slice(&s.thrust.0.to_le_bytes());
+            b.extend_from_slice(&s.drag.0.to_le_bytes());
+            b.extend_from_slice(&s.turn_rate.to_le_bytes());
+            b.extend_from_slice(&s.weapon_range.0.to_le_bytes());
+            b.extend_from_slice(&s.cooldown.to_le_bytes());
+            b.extend_from_slice(&s.damage.to_le_bytes());
+            b.extend_from_slice(&s.proj_speed.0.to_le_bytes());
+            b.extend_from_slice(&s.proj_ttl.to_le_bytes());
+            b.extend_from_slice(&s.spread.to_le_bytes());
+        }
+        b.extend_from_slice(&(self.orders.len() as u32).to_le_bytes());
+        for t in self.orders.iter() {
+            b.extend_from_slice(&t.tick.to_le_bytes());
+            b.push(t.order.player);
+            b.extend_from_slice(&t.order.ship.to_le_bytes());
+            match t.order.kind {
+                OrderKind::Move(p) => {
+                    b.push(0);
+                    b.extend_from_slice(&p.x.0.to_le_bytes());
+                    b.extend_from_slice(&p.y.0.to_le_bytes());
+                }
+                OrderKind::Attack(target) => {
+                    b.push(1);
+                    b.extend_from_slice(&target.to_le_bytes());
+                }
+                OrderKind::Hold => b.push(2),
+            }
+        }
+        b
+    }
+
+    /// Parse and validate. Never panics on bad input.
+    pub fn decode(bytes: &[u8]) -> Result<Record, &'static str> {
+        let mut r = Reader { b: bytes, at: 0 };
+        if r.take(4)? != MAGIC {
+            return Err("not a match record (bad magic)");
+        }
+        if r.u16()? != FORMAT_VERSION {
+            return Err("unknown record format version");
+        }
+        if r.u16()? != SIM_VERSION {
+            return Err("record was made by a different ruleset version");
+        }
+        let seed = r.u64()?;
+        let players = r.u8()?;
+        let ships_per_player = r.u16()?;
+        let max_ticks = r.u32()?;
+        let ai_mask = r.u32()?;
+        let map_half = r.i32()?;
+        let ai_period = r.u16()?;
+        let mut class = || -> Result<ClassStats, &'static str> {
+            Ok(ClassStats {
+                radius: Fx(r.i64()?),
+                hp: r.i32()?,
+                thrust: Fx(r.i64()?),
+                drag: Fx(r.i64()?),
+                turn_rate: r.u16()?,
+                weapon_range: Fx(r.i64()?),
+                cooldown: r.u16()?,
+                damage: r.i32()?,
+                proj_speed: Fx(r.i64()?),
+                proj_ttl: r.u16()?,
+                spread: r.u16()?,
+            })
+        };
+        let classes = [class()?, class()?];
+        let config = MatchConfig {
+            seed,
+            players,
+            ships_per_player,
+            max_ticks,
+            ai_mask,
+            tuning: Tuning { map_half, ai_period, classes },
+        };
+        config.validate()?;
+        let n = r.u32()? as usize;
+        // Smallest order is 8 bytes; refuse counts the file can't hold.
+        if n > bytes.len() / 8 {
+            return Err("order count exceeds file size");
+        }
+        let mut orders = Vec::with_capacity(n);
+        let mut last_tick = 0u32;
+        for _ in 0..n {
+            let tick = r.u32()?;
+            if tick < last_tick {
+                return Err("orders are not sorted by tick");
+            }
+            last_tick = tick;
+            let player = r.u8()?;
+            let ship = r.u16()?;
+            let kind = match r.u8()? {
+                0 => OrderKind::Move(Vec2::new(Fx(r.i64()?), Fx(r.i64()?))),
+                1 => OrderKind::Attack(r.u16()?),
+                2 => OrderKind::Hold,
+                _ => return Err("unknown order kind"),
+            };
+            orders.push(TimedOrder { tick, order: Order { player, ship, kind } });
+        }
+        if r.at != bytes.len() {
+            return Err("trailing bytes after the last order");
+        }
+        Ok(Record { config, orders })
+    }
+}
+
+struct Reader<'a> {
+    b: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8], &'static str> {
+        let end = self.at.checked_add(n).ok_or("record truncated")?;
+        let s = self.b.get(self.at..end).ok_or("record truncated")?;
+        self.at = end;
+        Ok(s)
+    }
+    fn u8(&mut self) -> Result<u8, &'static str> {
+        Ok(self.take(1)?[0])
+    }
+    fn u16(&mut self) -> Result<u16, &'static str> {
+        Ok(u16::from_le_bytes(self.take(2)?.try_into().unwrap()))
+    }
+    fn u32(&mut self) -> Result<u32, &'static str> {
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap()))
+    }
+    fn i32(&mut self) -> Result<i32, &'static str> {
+        Ok(i32::from_le_bytes(self.take(4)?.try_into().unwrap()))
+    }
+    fn u64(&mut self) -> Result<u64, &'static str> {
+        Ok(u64::from_le_bytes(self.take(8)?.try_into().unwrap()))
+    }
+    fn i64(&mut self) -> Result<i64, &'static str> {
+        Ok(i64::from_le_bytes(self.take(8)?.try_into().unwrap()))
+    }
+}
+
+/// Lower-case hex of a hash.
+pub fn hex(h: &StateHash) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(64);
+    for byte in h {
+        s.push(DIGITS[(byte >> 4) as usize] as char);
+        s.push(DIGITS[(byte & 15) as usize] as char);
+    }
+    s
+}
