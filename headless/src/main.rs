@@ -466,7 +466,8 @@ fn cmd_lab(args: &[String]) -> Result<(), String> {
             "    busiest machine (the hub) uploaded {} kbit/s on average",
             busiest * 8 / r.virtual_ms.max(1)
         );
-        println!("    final {} ({} s to simulate)", hex(&s.summary.final_hash), started.elapsed().as_secs());
+        println!("    final {}", hex(&s.summary.final_hash));
+        eprintln!("    ({} s to simulate)", started.elapsed().as_secs());
         if verdict.starts_with("FAIL") {
             return Err("network lab failed".into());
         }

@@ -1,0 +1,23 @@
+[package]
+name = "p2p"
+description = "Real network transport (libp2p, QUIC, relay) and the host/join test program"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "deco-net"
+path = "src/main.rs"
+
+[[bin]]
+name = "relay-node"
+path = "src/relay_node.rs"
+
+[dependencies]
+sim = { path = "../sim" }
+lockstep = { path = "../lockstep" }
+libp2p = { version = "0.57", default-features = false, features = ["tokio", "quic", "tcp", "noise", "yamux", "macros", "identify", "ping", "relay", "dcutr", "upnp"] }
+libp2p-stream = "0.5.0-alpha"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "io-util", "process"] }
+futures = "0.3"

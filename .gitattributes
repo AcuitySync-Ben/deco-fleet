@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.dfr binary
+*.bat text eol=crlf
+dist-files/*.txt text eol=crlf

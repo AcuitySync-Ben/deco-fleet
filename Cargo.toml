@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["sim", "headless", "lockstep"]
+members = ["sim", "headless", "lockstep", "p2p"]
 
 [workspace.package]
 version = "0.0.1"

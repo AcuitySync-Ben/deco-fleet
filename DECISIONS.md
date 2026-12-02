@@ -4,6 +4,124 @@ Dated log of engineering decisions and placeholder numbers. Newest first.
 Fable decides these alone (see DESIGN.md, "Working rules for Fable").
 Anything a player would notice goes to BEN-QUEUE.md instead.
 
+## 2026-12-02 — Phase 0, part two: lockstep networking
+
+**Part one result.** Pushed by Ben on 2026-12-02. GitHub Actions run
+46924305149: Linux suite, Windows suite and "Windows == Linux" all green.
+Every record hash and all 10,000 fuzz matches are identical on both
+operating systems.
+
+**Where this ran.** Same cloud Linux workspace. Real-socket tests ran
+between processes on one machine (loopback). Nothing here has crossed a
+real home router yet; that is the test Ben and his friends run.
+
+**New crates.** `lockstep/`: the protocol as a pure state machine, the
+link layer, and the simulated network lab; depends only on `sim`. `p2p/`:
+the libp2p transport, `deco-net` (host, join, local) and `relay-node`.
+
+**The protocol is sans-IO.** `Peer` is handed messages and the time and
+hands back messages. It never touches a socket or a clock. The same code
+runs over libp2p and inside the lab, so everything the lab proves holds
+for the real client except the transport itself.
+
+**Inputs.** Every player writes one input per tick, `delay` ticks ahead of
+the clock (2 to 6 ticks, 100 to 300 ms). A tick runs when every live
+player's input for it has arrived. Inputs follow the clock, not the
+simulation, so a machine catching up after a slow packet still sends on
+time.
+
+**Common pace.** A machine that has to wait for an input slows its own
+clock by the time waited. All machines settle on the pace of the latest
+one, and nobody sprints to catch up after a long wait.
+
+**Delay adaptation.** Each second every machine reports, per player, how
+early that player's inputs arrived, or how long it had to wait for them.
+A player raises its delay when someone waited 20 ms or more on it in two
+of the last three seconds, and lowers it after eight seconds in which its
+inputs reached everyone at least two ticks early. One late second is
+treated as a hitch, not a reason to slow every order.
+
+**Hub.** Star topology: everyone sends to the hub, the hub forwards. The
+host is the first hub (DESIGN.md says the best-connected machine; choosing
+by measurement comes with the lobby in Phase 2). The hub batches forwards
+into one packet per neighbour per 20 ms.
+
+**AI takeover.** The hub replaces a player silent for 10 seconds, from the
+first tick for which nobody holds that player's input. The takeover is a
+new order kind in the simulation (`Takeover`), so it is in the match
+record and a record alone replays a match with dropouts. The network
+layer accepts takeovers from the hub only, never from a player's input.
+
+**Hub failure.** After 10 s of hub silence everyone moves to the lowest
+numbered live player and sends it everything recent they hold. The new
+hub merges that, levels everyone, waits up to 5 s for stragglers, then
+hands the dead hub's seat to an AI admiral. If the successor is dead too,
+the next one is tried.
+
+**Link layer.** The transport is reliable, but on one ordered stream a
+lost packet stalls everything behind it, and in lockstep one late input
+stalls every machine. So each link uses 4 independent streams in rotation
+and every packet repeats the previous two packets' messages. A lost
+packet costs one packet interval instead of a retransmission timeout.
+The protocol accepts messages in any order. This change took the
+simulated 16-machine match from 24% slow with delay pinned at 300 ms to
+full speed with about 2.7 s of waiting in 30 minutes.
+
+**Wire format.** Own binary encoding, `PROTO_VERSION` 0, not frozen.
+Inputs travel as runs of consecutive ticks per player; an empty input is
+one byte. State hashes travel as their first 16 bytes. Unsigned: any peer
+could forge another's input in a resync. Signatures arrive in Phase 2.
+
+**Transport.** rust-libp2p 0.57: QUIC first, TCP with Noise and Yamux as
+fallback, relay client, relay server on every node (DESIGN.md: any
+reachable player relays), DCUtR hole punching, identify, ping, and
+`libp2p-stream` for raw streams. At match start every machine connects to
+every other, directly or through the host's relay, so a hub change finds
+connections already open. Player relays have the stock per-circuit limits
+(2 minutes, 128 KiB) lifted.
+
+**UPnP is on** (`libp2p` feature `upnp`). It asks the home router to open
+the host's port, which is what lets a friend on another network join
+with no relay and no router setup. It talks to the local router only. It
+is a dependency that opens a network connection, so it is also listed in
+BEN-QUEUE.md; default is to keep it.
+
+**AutoNAT, Kademlia, Mainline DHT: not yet.** No discovery in Phase 0;
+people join by invite address. These arrive with lobbies in Phase 2.
+
+**Sim version stays 0.** `Takeover` changes the ruleset, but nothing is
+released and the number starts counting at the first tagged build. The
+part-one golden hashes are unchanged, which shows existing behaviour was
+not disturbed.
+
+**Tests added.** 10 lab tests including a fuzzer (300 random networks with
+random machine deaths per run; 3,000 run locally) and hostile-input
+checks; link-layer tests; CI now also runs the lab and two real-socket
+matches (one killing the hub) on Windows and Linux, and compares the lab
+output across the two.
+
+**Windows build.** On every push to main that passes, CI publishes a
+rolling pre-release `phase0-test` with a zip of the three programs and
+double-click launchers. Nobody needs Rust or a terminal to run the tests.
+
+**Known limits, accepted for Phase 0.**
+- Network partitions (two groups that can each still talk internally) are
+  not handled; one side will be dropped or stall.
+- A machine that reaches the new hub more than 5 s late after a hub death
+  is dropped rather than merged.
+- Hub upload with 16 machines is about 0.7 Mbit/s in the lab. Fine for
+  cable and fibre, too much for a slow DSL uplink. Not yet optimised.
+- If path latency through the hub exceeds 300 ms the match runs slower
+  than real time instead of failing.
+- Hole punching failed between two processes on one machine (stayed on
+  the relay, match completed). Whether it works across real routers is
+  unknown until tested.
+
+**Placeholder numbers** (`lockstep/src/peer.rs`, `link.rs`): silence
+before takeover 10 s (from DESIGN.md); resync wait 5 s; heartbeat 250 ms;
+catch-up at most 4 ticks per loop pass; 4 streams per link; redundancy 2
+packets; hub batch 20 ms; default port 47800 (relay 47801).
+
 ## 2026-11-30 — Phase 0, part one: simulation core
 
 **Where this ran.** Built and tested in a Claude cloud workspace (Linux,

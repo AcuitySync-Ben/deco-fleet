@@ -1,0 +1,24 @@
+DECO-FLEET NETWORK TEST (Phase 0)
+
+There is no game to look at yet. These programs test whether computers on
+different networks can run the same battle in step with each other. Every
+fleet is steered by the computer.
+
+Nothing here installs anything. Unzip the folder anywhere and double-click.
+Windows may warn about an unknown publisher: choose "More info", then
+"Run anyway".
+
+1-BENCHMARK        How fast this PC runs the simulation. (Ben only.)
+2-TEST-ON-THIS-PC  A full match between 4 copies on one PC. Should end
+                   with "LOCAL MATCH PASSED".
+3-HOST-A-MATCH     One person runs this. It prints invite addresses.
+                   Send one to each other person.
+4-JOIN-A-MATCH     Everyone else runs this and pastes the invite address.
+
+At the end each computer prints a line starting with RESULT. The part
+after "final=" must be the same on every computer. Send Ben the whole
+RESULT line.
+
+If people on other networks cannot join: the host's router has to let
+them in. Either turn on UPnP in the router, or forward UDP port 47800 to
+the host's computer.

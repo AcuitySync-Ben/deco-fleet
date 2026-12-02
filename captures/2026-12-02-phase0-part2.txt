@@ -1,0 +1,55 @@
+# Session capture, 2026-12-02, Phase 0 part two (no graphics yet, so the capture is the test output)
+# Machine: cloud Linux VM, 2 cores. Real-socket runs are between processes on this one machine.
+
+$ cargo test --release   (summary lines)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.70s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 59.71s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.71s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+$ deco-headless check records records/GOLDEN.txt
+all records match records/GOLDEN.txt (1 replay(s) each)
+
+$ deco-headless fuzz --matches 10000 --golden records/GOLDEN-FUZZ.txt
+fuzz matches=10000 seed-base=0 digest=0c7f61cb19e6ed06c6f3c3f0776d974aa1908ae90b29ec1f651d3fa2701421dd
+every match: live run == replay from its record. 2 threads, 62 s
+digest matches records/GOLDEN-FUZZ.txt
+
+$ deco-headless lab
+network lab: 16 machines, 144 hulls, 30 min match, simulated home internet
+all machines stay up:
+    PASS: zero desyncs, all survivors agree, record replays
+    ticks=36000 order delay: worst machine mean 195 ms, peak 250 ms | AI takeovers 0 | hub changes 0 | match took 1804 s of simulated time | worst machine waited 2680 ms in total
+    busiest machine (the hub) uploaded 694 kbit/s on average
+    final bceceea277e8cb3cf4c613d3810c1e506e6b3d84e8be69fb7c3dabe4b46bfb0e
+hub dies at 1/3, another machine at 1/2:
+    PASS: zero desyncs, all survivors agree, record replays
+    ticks=36000 order delay: worst machine mean 201 ms, peak 250 ms | AI takeovers 2 | hub changes 1 | match took 1824 s of simulated time | worst machine waited 22190 ms in total
+    busiest machine (the hub) uploaded 365 kbit/s on average
+    final e2add886a0b7bbc76006c2c3f3138a5842c34880b5592cd7a9bc028f0d80258b
+
+$ deco-net local --players 4 --minutes 2
+local match: 4 copies of the program on this computer, 2 min, real sockets
+  [copy 2] RESULT player=1 status=finished ticks=2400 final=c44a70252fc1cf144f30ddfa8281d569a200bd66e80e3ccc3873dd08b6bf7611 chain=11ea8ae3f39e81991fa55be3a601c2bc0e26282a70e053f5ef803b5fdf9d945b mean
+  [copy 0] RESULT player=0 status=finished ticks=2400 final=c44a70252fc1cf144f30ddfa8281d569a200bd66e80e3ccc3873dd08b6bf7611 chain=11ea8ae3f39e81991fa55be3a601c2bc0e26282a70e053f5ef803b5fdf9d945b mean
+  [copy 1] RESULT player=2 status=finished ticks=2400 final=c44a70252fc1cf144f30ddfa8281d569a200bd66e80e3ccc3873dd08b6bf7611 chain=11ea8ae3f39e81991fa55be3a601c2bc0e26282a70e053f5ef803b5fdf9d945b mean
+  [copy 3] RESULT player=3 status=finished ticks=2400 final=c44a70252fc1cf144f30ddfa8281d569a200bd66e80e3ccc3873dd08b6bf7611 chain=11ea8ae3f39e81991fa55be3a601c2bc0e26282a70e053f5ef803b5fdf9d945b mean
+4 copies finished | all in sync: YES | worst mean order delay 100 ms | AI takeovers 0 | final c44a70252fc1cf14
+LOCAL MATCH PASSED
+
+$ deco-net local --players 5 --minutes 2 --kill-hub-at 20 --kill-one-at 50
+local match: 5 copies of the program on this computer, 2 min, real sockets
+  killed copy 0 at 20 s (the hub)
+  killed copy 4 at 50 s (an ordinary player)
+  [copy 3] RESULT player=4 status=finished ticks=2400 final=72bde1255099c95587262028aa0aa60887a3d89730b60cbb17deb09b4a042ad8 chain=2b5572026d939691822d1fcb7ae5695b2948a11a1f3f6e2ee6f39fdd5ec8f4e3 mean
+  [copy 2] RESULT player=1 status=finished ticks=2400 final=72bde1255099c95587262028aa0aa60887a3d89730b60cbb17deb09b4a042ad8 chain=2b5572026d939691822d1fcb7ae5695b2948a11a1f3f6e2ee6f39fdd5ec8f4e3 mean
+  [copy 1] RESULT player=2 status=finished ticks=2400 final=72bde1255099c95587262028aa0aa60887a3d89730b60cbb17deb09b4a042ad8 chain=2b5572026d939691822d1fcb7ae5695b2948a11a1f3f6e2ee6f39fdd5ec8f4e3 mean
+3 copies finished | all in sync: YES | worst mean order delay 103 ms | AI takeovers 2 | final 72bde1255099c955
+LOCAL MATCH PASSED

@@ -3,8 +3,11 @@
 #
 # Each OS: build, unit tests, replay every committed record 100 times,
 # compare with the golden hashes, then play 10,000 fuzz matches and compare
-# their digest with the golden digest. The final job compares the two
-# operating systems' outputs byte for byte.
+# their digest with the golden digest. Then the network: the simulated
+# network lab, and real matches between processes over real sockets,
+# including one where the hub is killed. The compare job checks the two
+# operating systems' outputs byte for byte. On main, the last job publishes
+# a Windows test build.
 name: determinism
 
 on:
@@ -23,7 +26,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
@@ -44,11 +47,30 @@ jobs:
           cargo run --release --locked -q -p headless -- hashes records > out/records.txt
       - name: Fuzz, 10,000 AI-vs-AI matches, against golden digest
         run: cargo run --release --locked -q -p headless -- fuzz --matches 10000 --golden records/GOLDEN-FUZZ.txt --out out/fuzz.txt
+      - name: Network lab, 16 machines over simulated home internet, with deaths
+        run: cargo run --release --locked -q -p headless -- lab --minutes 10 | tee out/lab.txt
+      - name: Real sockets, 4 processes on this machine
+        run: cargo run --release --locked -q -p p2p --bin deco-net -- local --players 4 --minutes 1
+      - name: Real sockets, the hub is killed mid-match
+        run: cargo run --release --locked -q -p p2p --bin deco-net -- local --players 4 --minutes 1 --kill-hub-at 15
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: hashes-${{ matrix.os }}
           path: out/
+          if-no-files-found: error
+      - name: Package the Windows test build
+        if: matrix.os == 'windows-latest'
+        run: |
+          mkdir -p dist/deco-fleet-test
+          cp target/release/deco-net.exe target/release/deco-headless.exe target/release/relay-node.exe dist/deco-fleet-test/
+          cp dist-files/* dist/deco-fleet-test/
+          cd dist && 7z a -tzip deco-fleet-windows.zip deco-fleet-test
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'windows-latest'
+        with:
+          name: deco-fleet-windows
+          path: dist/deco-fleet-windows.zip
           if-no-files-found: error
 
   compare:
@@ -62,11 +84,33 @@ jobs:
       - name: Fail if any hash differs between operating systems
         run: |
           set -euo pipefail
-          for f in records.txt fuzz.txt; do
+          for f in records.txt fuzz.txt lab.txt; do
             if ! cmp "got/hashes-ubuntu-latest/$f" "got/hashes-windows-latest/$f"; then
               echo "::error::DESYNC between Linux and Windows in $f"
               diff "got/hashes-ubuntu-latest/$f" "got/hashes-windows-latest/$f" | head -40 || true
               exit 1
             fi
           done
-          echo "Linux and Windows agree on every record hash and all 10,000 fuzz matches."
+          echo "Linux and Windows agree on every record hash, all 10,000 fuzz matches and the network lab."
+
+  release:
+    name: Publish Windows test build
+    needs: compare
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: deco-fleet-windows
+      - name: Replace the rolling "phase0-test" pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete phase0-test --cleanup-tag --yes || true
+          gh release create phase0-test deco-fleet-windows.zip \
+            --target "${{ github.sha }}" --prerelease \
+            --title "Phase 0 network test build" \
+            --notes "Automated build of commit ${{ github.sha }}. Passed the determinism suite on Windows and Linux. Unzip and read READ-ME-FIRST.txt."
