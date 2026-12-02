@@ -167,10 +167,18 @@ impl World {
         &self.cfg.tuning.classes[class as usize]
     }
 
+    /// Whether an AI admiral currently runs this player's seat.
+    pub fn seat_is_ai(&self, player: u8) -> bool {
+        self.admirals.iter().any(|a| a.player() == player)
+    }
+
     /// Whether the rules allow this order right now.
     pub fn order_is_legal(&self, o: &Order) -> bool {
         if o.player >= self.cfg.players {
             return false;
+        }
+        if o.kind == OrderKind::Takeover {
+            return !self.seat_is_ai(o.player);
         }
         let Some(ship) = self.ships.get(o.ship as usize) else {
             return false;
@@ -180,6 +188,7 @@ impl World {
         }
         match o.kind {
             OrderKind::Hold => true,
+            OrderKind::Takeover => false,
             OrderKind::Move(p) => {
                 let lim = Fx::from_int(self.cfg.tuning.map_half);
                 p.x >= -lim && p.x <= lim && p.y >= -lim && p.y <= lim
@@ -197,7 +206,14 @@ impl World {
             return;
         }
         self.counters.orders_applied += 1;
+        if o.kind == OrderKind::Takeover {
+            // Keep AI seats in player order so every peer runs them alike.
+            let at = self.admirals.partition_point(|a| a.player() < o.player);
+            self.admirals.insert(at, Admiral::new(self.cfg.seed, o.player));
+            return;
+        }
         self.ships[o.ship as usize].order = match o.kind {
+            OrderKind::Takeover => return,
             OrderKind::Hold => ShipOrder::Hold,
             OrderKind::Move(p) => ShipOrder::Move(p),
             OrderKind::Attack(t) => ShipOrder::Attack(t),

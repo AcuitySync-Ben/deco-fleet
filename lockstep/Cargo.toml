@@ -1,0 +1,10 @@
+[package]
+name = "lockstep"
+description = "Lockstep protocol as a pure state machine, plus a simulated-network lab"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sim = { path = "../sim" }

@@ -10,6 +10,11 @@ pub enum OrderKind {
     Attack(u16),
     /// Cut thrust and hold position (still fires at enemies in range).
     Hold,
+    /// Hand this player's seat to an AI admiral from this tick on (the
+    /// player dropped out). The `ship` field is ignored. The network layer
+    /// only accepts this from the match hub, never from a player's own
+    /// input.
+    Takeover,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

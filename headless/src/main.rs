@@ -30,6 +30,11 @@ deco-headless <command>
       machines and operating systems.
   bench [--ticks N]
       Ticks per second at the design budget sizes.
+  lab [--minutes M] [--players P] [--seed S]
+      A full match over a simulated home-internet network (no real
+      network): P machines (default 16), M minutes (default 30), uneven
+      latency, jitter, loss. Then the same again with the hub machine and
+      one other dying mid-match. Reports desyncs and order delay.
 ";
 
 fn main() {
@@ -41,6 +46,7 @@ fn main() {
         Some("check") => cmd_check(&args[1..]),
         Some("fuzz") => cmd_fuzz(&args[1..]),
         Some("bench") => cmd_bench(&args[1..]),
+        Some("lab") => cmd_lab(&args[1..]),
         _ => {
             print!("{USAGE}");
             Err(String::new())
@@ -396,6 +402,74 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
         );
         let s = run.finish();
         println!("    state check: {}", hex(&s.chain_digest));
+    }
+    Ok(())
+}
+
+// ---------- lab ----------
+
+fn cmd_lab(args: &[String]) -> Result<(), String> {
+    use lockstep::lab::{run, Link, Scenario};
+    let minutes: u32 = num(args, "--minutes", 30)?;
+    let players: u8 = num(args, "--players", 16)?;
+    let seed: u64 = num(args, "--seed", 1929)?;
+    let ticks = minutes * 60 * sim::TICKS_PER_SECOND;
+    let mut tuning = Tuning::standard();
+    // No ship can die, so the match runs the full time with every hull.
+    for c in tuning.classes.iter_mut() {
+        c.damage = 0;
+    }
+    let humans: Vec<u8> = (0..players).collect();
+    let config = MatchConfig { seed, players, ships_per_player: 9, max_ticks: ticks, ai_mask: 0, tuning };
+    // Uneven home links: 8 to 37 ms each way per machine, jitter, 1% loss.
+    let links: Vec<Link> = (0..players as u32)
+        .map(|i| Link { latency_ms: 8 + (i * 7) % 30, jitter_ms: 6, loss_pct: 1 })
+        .collect();
+    let base = Scenario {
+        config,
+        humans,
+        links,
+        kills: vec![],
+        lab_seed: seed,
+        max_ms: ticks as u64 * 50 * 2 + 120_000,
+    };
+    let mut with_deaths = base.clone();
+    with_deaths.kills = vec![(ticks as u64 * 50 / 3, 0), (ticks as u64 * 50 / 2, players - 1)];
+    println!(
+        "network lab: {players} machines, {} hulls, {minutes} min match, simulated home internet",
+        players as u32 * 9
+    );
+    for (label, sc) in [("all machines stay up", base), ("hub dies at 1/3, another machine at 1/2", with_deaths)] {
+        let started = Instant::now();
+        let r = run(&sc)?;
+        let verdict = match r.check() {
+            Ok(()) => "PASS: zero desyncs, all survivors agree, record replays".to_string(),
+            Err(e) => format!("FAIL: {e}"),
+        };
+        let s = r.peers.iter().find(|p| !p.killed).ok_or("nobody survived")?;
+        let stalled: u64 = r.peers.iter().filter(|p| !p.killed).map(|p| p.stats.stalled_frames).max().unwrap_or(0);
+        println!("{label}:");
+        println!("    {verdict}");
+        println!(
+            "    ticks={} order delay: worst machine mean {} ms, peak {} ms | AI takeovers {} | hub changes {} | \
+             match took {} s of simulated time | worst machine waited {} ms in total",
+            s.summary.ticks,
+            r.worst_mean_delay_ms(),
+            r.peers.iter().filter(|p| !p.killed).map(|p| p.stats.delay_max).max().unwrap_or(0) * 50,
+            s.stats.drops,
+            s.stats.hub_changes,
+            r.virtual_ms / 1000,
+            stalled * 10,
+        );
+        let busiest = r.peers.iter().map(|p| p.bytes_sent).max().unwrap_or(0);
+        println!(
+            "    busiest machine (the hub) uploaded {} kbit/s on average",
+            busiest * 8 / r.virtual_ms.max(1)
+        );
+        println!("    final {} ({} s to simulate)", hex(&s.summary.final_hash), started.elapsed().as_secs());
+        if verdict.starts_with("FAIL") {
+            return Err("network lab failed".into());
+        }
     }
     Ok(())
 }
