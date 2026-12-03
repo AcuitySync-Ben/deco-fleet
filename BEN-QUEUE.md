@@ -2,6 +2,18 @@
 
 Open items for Ben, newest first. Each has a proposed default.
 
+## 2026-12-03 — after the first two-computer test
+
+1. **Your router did not open a port (no UPnP).** For a friend on another
+   network, pick one. Default: (a).
+   (a) The friend hosts and you join. Works if their router has UPnP on,
+       which many do. Costs you nothing; try this first.
+   (b) Turn on UPnP in your router's settings.
+   (c) Forward UDP port 47800 to your desktop in your router's settings.
+
+2. **Rerun the two-computer test with the new build**, laptop set not to
+   sleep (plugged in, lid open, or sleep set to Never for the test).
+
 ## 2026-12-03 — after the move to 3D
 
 1. **Push this round** (Fable still cannot). Then the download on the

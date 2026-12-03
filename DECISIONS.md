@@ -4,6 +4,39 @@ Dated log of engineering decisions and placeholder numbers. Newest first.
 Fable decides these alone (see DESIGN.md, "Working rules for Fable").
 Anything a player would notice goes to BEN-QUEUE.md instead.
 
+## 2026-12-03 — First two-computer test, and the sleep fix
+
+**Ben's test** (desktop host, laptop joiner, home network, part-two
+build): 185 seconds in sync at 100 ms delay, direct connection, no
+desync. Then the laptop went to sleep. The host replaced it with an AI
+admiral after 10 s, correctly. The laptop woke, saw 10 s of silence that
+was really its own, declared itself hub, replaced the host, and played on
+alone. Both printed "finished in sync" with different final hashes: a
+split. This is the partition case listed as a known limit; a sleeping
+laptop makes it common, so it is fixed now.
+
+**Fix 1: a frozen machine listens before judging.** If more than 2 s
+pass between loop passes, the program was frozen. It resets its silence
+timers and waits a full silence period for news before dropping anyone.
+
+**Fix 2: news of your own replacement is taken from anyone,** even if you
+believe you are the hub.
+
+**Fix 3: results say who agreed.** Each machine counts the others whose
+final hash matched its own (`confirmed_by` in the RESULT line). A machine
+that finishes with nobody confirming says "FINISHED ALONE" and exits with
+an error instead of "OK".
+
+**Lab.** Scenarios can now freeze a machine for a while. Three new tests
+(joiner sleeps, hub sleeps, short sleep survived) and the fuzzer freezes
+a machine in a third of its cases; 4,000 cases pass. One accepted
+outcome: if the hub sleeps while other machines die, an awake machine can
+be cut off and dropped. It ends cleanly (no false "in sync").
+
+**Also learned:** Ben's router reported no UPnP gateway. Hosting from his
+house for someone on another network will need UPnP turned on in the
+router, a forwarded port, or the other person hosting. See BEN-QUEUE.md.
+
 ## 2026-12-03 — The battle space is three-dimensional
 
 **Ben's decision** (a rule a player would notice, so his to make): full 3D

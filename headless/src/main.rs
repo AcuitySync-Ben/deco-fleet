@@ -432,6 +432,7 @@ fn cmd_lab(args: &[String]) -> Result<(), String> {
         humans,
         links,
         kills: vec![],
+        pauses: vec![],
         lab_seed: seed,
         max_ms: ticks as u64 * 50 * 2 + 120_000,
     };

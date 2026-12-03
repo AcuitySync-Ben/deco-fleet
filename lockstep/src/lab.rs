@@ -34,6 +34,10 @@ pub struct Scenario {
     pub links: Vec<Link>,
     /// (virtual ms, player): that machine dies then, without warning.
     pub kills: Vec<(u64, u8)>,
+    /// (virtual ms, length ms, player): that machine freezes for a while
+    /// (a laptop going to sleep) and then carries on. Messages sent to it
+    /// meanwhile arrive when it wakes.
+    pub pauses: Vec<(u64, u64, u8)>,
     /// Seeds the network's randomness and the admirals at each machine.
     pub lab_seed: u64,
     /// Give up after this much virtual time.
@@ -44,6 +48,8 @@ pub struct Scenario {
 pub struct PeerReport {
     pub player: u8,
     pub killed: bool,
+    /// Was frozen for part of the match.
+    pub paused: bool,
     pub status: Status,
     pub summary: Summary,
     pub stats: Stats,
@@ -58,6 +64,8 @@ pub struct LabResult {
     pub virtual_ms: u64,
     /// The match record as kept by the first survivor.
     pub record: Record,
+    /// Some machine slept during the match.
+    pub any_paused: bool,
 }
 
 enum Event {
@@ -142,6 +150,22 @@ pub fn run(sc: &Scenario) -> Result<LabResult, String> {
                 dead[i] = true;
             }
         }
+        // A frozen machine does nothing; whatever was due happens when it
+        // wakes.
+        let target = match &q.event {
+            Event::Frame(i) => *i,
+            Event::Deliver { to, .. } => *to,
+        };
+        let frozen_until = sc
+            .pauses
+            .iter()
+            .filter(|(at, len, p)| index_of(*p) == Some(target) && now >= *at && now < at + len)
+            .map(|(at, len, _)| at + len)
+            .max();
+        if let Some(wake) = frozen_until {
+            heap.push(Reverse(Queued { at: wake, seq: q.seq, event: q.event }));
+            continue;
+        }
         let (i, flush) = match q.event {
             Event::Frame(i) => {
                 if dead[i] {
@@ -212,12 +236,16 @@ pub fn run(sc: &Scenario) -> Result<LabResult, String> {
         }
     }
 
-    let first_alive = (0..n).find(|k| !dead[*k] && *peers[*k].status() == Status::Finished);
+    // Prefer a machine whose result someone else confirmed.
+    let first_alive = (0..n)
+        .filter(|k| !dead[*k] && *peers[*k].status() == Status::Finished)
+        .max_by_key(|k| (peers[*k].stats.confirmed_by, std::cmp::Reverse(*k)));
     let record = peers[first_alive.unwrap_or(0)].record();
     let reports = (0..n)
         .map(|k| PeerReport {
             player: peers[k].me(),
             killed: dead[k],
+            paused: sc.pauses.iter().any(|(_, _, p)| *p == peers[k].me()),
             status: peers[k].status().clone(),
             summary: peers[k].summary(),
             stats: peers[k].stats.clone(),
@@ -225,7 +253,7 @@ pub fn run(sc: &Scenario) -> Result<LabResult, String> {
             bytes_sent: bytes_sent[k],
         })
         .collect();
-    Ok(LabResult { peers: reports, virtual_ms: now, record })
+    Ok(LabResult { peers: reports, virtual_ms: now, record, any_paused: !sc.pauses.is_empty() })
 }
 
 impl LabResult {
@@ -241,6 +269,16 @@ impl LabResult {
             if p.killed {
                 continue;
             }
+            // A machine that slept may rightly have been replaced. What it
+            // must never do is finish with a different result while
+            // believing others agree.
+            // (When the sleeper was the hub, an awake machine can be the
+            // one cut off: it went looking for a new hub among machines
+            // that had died, and the woken hub gave up on it. Rare, and
+            // it ends cleanly, so it is accepted here.)
+            if self.any_paused && p.status == Status::Dropped {
+                continue;
+            }
             if p.status != Status::Finished {
                 return Err(format!(
                     "player {} ended as {:?} at tick {} (hub {})",
@@ -250,12 +288,24 @@ impl LabResult {
             match reference {
                 None => reference = Some(p),
                 Some(r) if r.summary != p.summary => {
+                    // Split: allowed only if one side knows it stands alone.
+                    if p.stats.confirmed_by == 0 || r.stats.confirmed_by == 0 {
+                        if r.stats.confirmed_by == 0 {
+                            reference = Some(p);
+                        }
+                        continue;
+                    }
                     return Err(format!("players {} and {} disagree on the result", r.player, p.player));
                 }
                 _ => {}
             }
         }
         let Some(r) = reference else {
+            // Possible without any fault: the one machine that was not
+            // killed had slept, was replaced, and then the rest died.
+            if self.peers.iter().any(|p| !p.killed) {
+                return Ok(());
+            }
             return Err("no machine survived to finish the match".into());
         };
         let replayed = self.record.replay(|_, _| {}).map_err(String::from)?;

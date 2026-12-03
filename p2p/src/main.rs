@@ -492,6 +492,11 @@ struct Outcome {
     drops: u32,
     relayed_peers: usize,
     record_file: String,
+    /// Other machines whose final state matched this one's.
+    confirmed_by: u32,
+    /// Other machines in the match at the start.
+    others: usize,
+    woke_up: u32,
 }
 
 async fn play(
@@ -614,6 +619,9 @@ async fn play(
         hub_changes: peer.stats.hub_changes,
         drops: peer.stats.drops,
         relayed_peers: known.connected.values().filter(|r| **r).count(),
+        confirmed_by: peer.stats.confirmed_by,
+        others: humans.len() - 1,
+        woke_up: peer.stats.wakeups,
         summary,
         record_file,
     })
@@ -628,7 +636,7 @@ fn finish(o: Outcome) -> Result<(), AnyError> {
     };
     // One machine-readable line; `local` and CI parse it.
     println!(
-        "RESULT player={} status={status} ticks={} final={} chain={} mean_delay_ms={} peak_delay_ms={} waited_ms={} hub={} hub_changes={} ai_takeovers={} relayed_peers={}",
+        "RESULT player={} status={status} ticks={} final={} chain={} mean_delay_ms={} peak_delay_ms={} waited_ms={} hub={} hub_changes={} ai_takeovers={} relayed_peers={} confirmed_by={}",
         o.me,
         o.summary.ticks,
         hex(&o.summary.final_hash),
@@ -640,15 +648,28 @@ fn finish(o: Outcome) -> Result<(), AnyError> {
         o.hub_changes,
         o.drops,
         o.relayed_peers,
+        o.confirmed_by,
     );
     println!("match record saved as {}", o.record_file);
     match o.status {
+        Status::Finished if o.others > 0 && o.confirmed_by == 0 => {
+            println!("FINISHED ALONE: no other machine confirmed this result.");
+            println!("Every other machine lost contact (asleep, closed, or cut off) and this one played on by itself.");
+            Err("the match was not completed together".into())
+        }
         Status::Finished => {
-            println!("OK: this machine finished the match in sync.");
-            println!("Compare the 'final=' value above with the other machines: they must be identical.");
+            println!(
+                "OK: this machine finished the match in sync with {} other machine(s).",
+                o.confirmed_by
+            );
             Ok(())
         }
-        Status::Dropped => Err("this machine lost contact and was replaced by an AI admiral".into()),
+        Status::Dropped => {
+            if o.woke_up > 0 {
+                println!("This computer went to sleep (or froze) during the match.");
+            }
+            Err("this machine lost contact and was replaced by an AI admiral; the match went on without it".into())
+        }
         Status::Desync { .. } => {
             Err("DESYNC: this machine and another disagree. Send the saved record to Fable.".into())
         }

@@ -24,6 +24,7 @@ fn scenario(seed: u64, players: u8, humans: Vec<u8>, link: Link, ticks: u32) -> 
         links: vec![link; humans.len()],
         humans,
         kills: vec![],
+        pauses: vec![],
         lab_seed: seed,
         max_ms: ticks as u64 * 50 * 4 + 120_000,
     }
@@ -121,6 +122,43 @@ fn everyone_but_one_dies() {
     assert_eq!(takeovers(&r).len(), 3);
 }
 
+#[test]
+fn laptop_sleeps_and_is_replaced_not_split() {
+    // The real case from the first two-computer test: two machines, the
+    // joiner sleeps past the silence limit, then wakes.
+    let mut sc = scenario(31, 2, vec![0, 1], Link { latency_ms: 3, jitter_ms: 2, loss_pct: 0 }, 2400);
+    sc.pauses = vec![(40_000, 25_000, 1)];
+    let r = run(&sc).unwrap();
+    r.check().unwrap();
+    let host = &r.peers[0];
+    let sleeper = &r.peers[1];
+    assert_eq!(host.status, Status::Finished);
+    assert_eq!(takeovers(&r), vec![1]);
+    assert_eq!(sleeper.status, Status::Dropped, "on waking it learns it was replaced and stops");
+    assert_eq!(sleeper.stats.wakeups, 1);
+}
+
+#[test]
+fn hub_sleeps_and_is_replaced_not_split() {
+    let mut sc = scenario(32, 4, vec![0, 1, 2, 3], Link { latency_ms: 10, jitter_ms: 4, loss_pct: 0 }, 2400);
+    sc.pauses = vec![(30_000, 30_000, 0)];
+    let r = run(&sc).unwrap();
+    r.check().unwrap();
+    assert_eq!(r.peers[0].status, Status::Dropped);
+    assert!(r.peers[1..].iter().all(|p| p.status == Status::Finished && p.stats.confirmed_by == 2));
+    assert_eq!(takeovers(&r), vec![0]);
+}
+
+#[test]
+fn short_sleep_is_survived() {
+    let mut sc = scenario(33, 4, vec![0, 1, 2, 3], Link { latency_ms: 10, jitter_ms: 4, loss_pct: 0 }, 2400);
+    sc.pauses = vec![(30_000, 4_000, 2), (60_000, 5_000, 0)];
+    let r = run(&sc).unwrap();
+    r.check().unwrap();
+    assert!(takeovers(&r).is_empty(), "a few seconds frozen is a stall, not a drop");
+    assert!(r.peers.iter().all(|p| p.status == Status::Finished && p.stats.confirmed_by == 3));
+}
+
 /// The lab fuzzer: hundreds of random networks with random deaths. Every
 /// survivor must finish with identical hashes and a record that replays.
 #[test]
@@ -156,13 +194,19 @@ fn fuzz_random_networks_and_deaths() {
             let v = victims.remove(rng.below(victims.len() as u32) as usize);
             sc.kills.push((rng.below(ticks * 50) as u64, v));
         }
+        // Sometimes a machine that is not killed sleeps for a while.
+        if !victims.is_empty() && rng.below(3) == 0 {
+            let p = victims[rng.below(victims.len() as u32) as usize];
+            sc.pauses.push((rng.below(ticks * 50) as u64, 1000 + rng.below(30_000) as u64, p));
+        }
         let r = run(&sc).unwrap();
         if let Err(e) = r.check() {
             panic!("lab fuzz case {case} failed: {e}\nscenario: {sc:?}\nreports: {:#?}", r.peers);
         }
-        let survivor = r.peers.iter().find(|p| !p.killed).unwrap();
-        total_drops += survivor.stats.drops;
-        total_hub_changes += survivor.stats.hub_changes;
+        if let Some(survivor) = r.peers.iter().find(|p| !p.killed && p.status == Status::Finished) {
+            total_drops += survivor.stats.drops;
+            total_hub_changes += survivor.stats.hub_changes;
+        }
     }
     println!("lab fuzz: {cases} cases, {total_drops} AI takeovers, {total_hub_changes} hub changes");
     assert!(cases < 50 || (total_drops > 0 && total_hub_changes > 0), "fuzz never exercised failover");

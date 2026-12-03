@@ -15,6 +15,9 @@ Windows may warn about an unknown publisher: choose "More info", then
                    Send one to each other person.
 4-JOIN-A-MATCH     Everyone else runs this and pastes the invite address.
 
+Keep every computer awake for the whole match: a laptop that goes to
+sleep is dropped from the match and replaced by the computer.
+
 At the end each computer prints a line starting with RESULT. The part
 after "final=" must be the same on every computer. Send Ben the whole
 RESULT line.

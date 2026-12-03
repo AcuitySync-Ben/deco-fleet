@@ -26,6 +26,8 @@ pub const SILENCE_MS: u64 = 10_000;
 /// A new hub waits this long for everyone's resync before moving on.
 pub const RESYNC_WAIT_MS: u64 = 5_000;
 pub const ALIVE_MS: u64 = 250;
+/// A gap this long between loop passes means this program was frozen.
+pub const FROZEN_MS: u64 = 2_000;
 /// Most ticks simulated per frame when catching up.
 const MAX_CATCHUP: u32 = 4;
 /// Inputs are written at most this many ticks ahead of the simulation,
@@ -57,6 +59,10 @@ pub struct Stats {
     pub hub_changes: u32,
     /// Seats handed to an AI admiral.
     pub drops: u32,
+    /// Times this program found it had been frozen (computer asleep).
+    pub wakeups: u32,
+    /// Other players whose final state hash matched ours.
+    pub confirmed_by: u32,
     pub messages_in: u64,
     pub messages_out: u64,
 }
@@ -124,6 +130,8 @@ pub struct Peer {
     good_windows: u32,
     /// Bit n set: our inputs ran late n+1 hash windows ago.
     late_history: u8,
+    /// Bit per player whose final hash matched ours.
+    confirmed: u32,
     pub stats: Stats,
 }
 
@@ -186,6 +194,7 @@ impl Peer {
             reported_slack: NO_SLACK,
             good_windows: 0,
             late_history: 0,
+            confirmed: 0,
             stats: Stats::default(),
         })
     }
@@ -352,7 +361,11 @@ impl Peer {
                 }
             }
             Msg::Drop { player, from_tick } => {
-                if !i_am_hub && from == hub {
+                // Normally only the hub's word counts. But news that this
+                // very peer was replaced is taken from anyone: it means the
+                // others moved on without us (we slept, or were cut off),
+                // even if we still believe we are the hub.
+                if player == self.me || (!i_am_hub && from == hub) {
                     self.apply_drop(player, from_tick);
                 }
             }
@@ -367,8 +380,16 @@ impl Peer {
     }
 
     fn compare(&mut self, with: u8, tick: u32, mine: WireHash, theirs: WireHash) {
-        if mine != theirs && !matches!(self.status, Status::Desync { .. } | Status::Dropped) {
-            self.status = Status::Desync { tick, with, mine, theirs };
+        if mine != theirs {
+            if !matches!(self.status, Status::Desync { .. } | Status::Dropped) {
+                self.status = Status::Desync { tick, with, mine, theirs };
+            }
+        } else if self.run.world.is_finished() && tick == self.run.world.tick {
+            // Someone else reached the same end state.
+            if self.confirmed & (1 << with) == 0 {
+                self.confirmed |= 1 << with;
+                self.stats.confirmed_by += 1;
+            }
         }
     }
 
@@ -659,6 +680,19 @@ impl Peer {
     pub fn frame(&mut self, now_ms: u64) {
         if self.status != Status::Running {
             return;
+        }
+        // If this program itself was frozen (the computer slept, or was
+        // badly stalled), everyone looks silent when it wakes. That is our
+        // gap, not theirs: listen for a full silence period before judging
+        // anyone, so that word of what happened meanwhile can arrive.
+        if now_ms.saturating_sub(self.last_frame_ms) > FROZEN_MS {
+            for s in self.seats.iter_mut() {
+                s.last_heard = now_ms;
+            }
+            if let Some(deadline) = self.takeover_deadline.as_mut() {
+                *deadline = now_ms + RESYNC_WAIT_MS;
+            }
+            self.stats.wakeups += 1;
         }
         if now_ms.saturating_sub(self.last_alive_sent) >= ALIVE_MS {
             self.last_alive_sent = now_ms;
