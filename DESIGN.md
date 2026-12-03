@@ -58,6 +58,7 @@ Fable writes the code, tools and tests. Ben owns everything a player sees, hears
 
 - Repo files: `DESIGN.md` (this guide, exported as Markdown), `DECISIONS.md` (dated log), `BEN-QUEUE.md` (open questions for Ben, newest first).
 - Every change to the simulation runs the determinism suite before it merges (see Technical architecture).
+- After each change to `sim`, `lockstep` or `p2p`, call the `reviewer` agent; end each session by calling the `scribe` agent.
 - Each work session ends with a capture (screenshot or short clip) and a five-line note: what changed, what Ben should look at, what is blocked.
 - Each phase ends with a tagged build. Ben plays it on his own PC before the next phase starts.
 
