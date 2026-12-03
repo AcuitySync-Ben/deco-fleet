@@ -20,7 +20,9 @@ Open items for Ben, newest first. Each has a proposed default.
    listens only to computers in the match. It is already in the new
    download, because the next test needs it. Default: keep it through
    Phase 0, then remove it or keep it as a diagnostic. Say so if you
-   want it out sooner.
+   want it out sooner. It needs nothing from you at home. With a friend
+   on another network it will just print "n/a" unless UDP port 47802 is
+   forwarded along with 47800; the match itself does not need it.
 
 ## 2026-12-03 — after the first two-computer test
 

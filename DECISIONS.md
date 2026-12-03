@@ -69,7 +69,8 @@ link returns, deliver those notices, and each machine that receives one
 obeys. In a 16-machine match one bad link could knock out the healthy
 majority. This belongs with the partition rule (known limit): the side
 that kept most of the machines must win, and a cut-off machine must
-yield. Not changed in this round.
+yield. Not changed in this round. An engineering call, so there is no
+question for Ben in it.
 
 **"Waited" under-read on Windows.** It counted loop passes at 10 ms each.
 On Windows the passes come about every 15 to 16 ms (the default Windows
@@ -120,8 +121,9 @@ not mean the link stayed down: it means nothing was heard within the
 minute, or the other program had already stopped. Limits: it
 works only where a joiner reaches the host directly at the address on
 its invite (same network using the home address, or port 47802 forwarded
-as well); otherwise it prints "n/a". Joiner-to-joiner paths are not
-measured. Nothing in the match depends on it. No new dependency; it is a
+as well); otherwise it prints "n/a". IPv4 only, like the rest of the
+transport so far. Joiner-to-joiner paths are not measured. Nothing in
+the match depends on it. No new dependency; it is a
 new connection, so it is listed in BEN-QUEUE.md.
 
 **Also new in the output.** A note when a connection to another machine
