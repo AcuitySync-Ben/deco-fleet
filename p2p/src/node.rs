@@ -152,7 +152,10 @@ pub fn spawn(port: u16, relay_server: bool) -> Result<Node, Box<dyn Error + Send
                             let addr = endpoint.get_remote_address().clone();
                             Some(NetEvent::Connected {
                                 peer: peer_id,
-                                relayed: is_relayed(&addr),
+                                // Asks the endpoint, not the remote address:
+                                // an incoming relayed connection's remote
+                                // address is only the peer's id.
+                                relayed: endpoint.is_relayed(),
                                 inbound: endpoint.is_listener(),
                                 addr,
                             })

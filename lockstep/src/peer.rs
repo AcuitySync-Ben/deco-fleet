@@ -55,6 +55,12 @@ pub struct Stats {
     pub delay_max: u32,
     /// Frames (about 10 ms each) spent waiting for someone's input.
     pub stalled_frames: u64,
+    /// The same wait in milliseconds of real time. A frame is not always
+    /// 10 ms (Windows timers tick about every 15.6 ms), so this is the
+    /// number to show a person. Each waiting frame counts for the time
+    /// since the previous frame, at most one tick (50 ms): a frame that
+    /// arrives later than that was this program being slow, not a wait.
+    pub stalled_ms: u64,
     /// Times this peer moved to a new hub.
     pub hub_changes: u32,
     /// Seats handed to an AI admiral.
@@ -236,6 +242,10 @@ impl Peer {
     }
     pub fn delay_ticks(&self) -> u32 {
         self.delay
+    }
+    /// One bit per seat: set while a person's machine still plays it.
+    pub fn live_humans(&self) -> u32 {
+        (0..self.seats.len() as u8).filter(|p| self.is_live_human(*p)).fold(0, |m, p| m | 1 << p)
     }
     pub fn summary(&mut self) -> Summary {
         self.run.summary()
@@ -715,6 +725,7 @@ impl Peer {
                 if steps == 0 {
                     let waited = now_ms.saturating_sub(self.last_frame_ms).min(TICK_MS);
                     self.stats.stalled_frames += 1;
+                    self.stats.stalled_ms += waited;
                     self.start_ms += waited;
                     let tick = self.run.world.tick;
                     for s in self.seats.iter_mut() {

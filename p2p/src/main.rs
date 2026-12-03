@@ -3,6 +3,7 @@
 //! proves machines on different networks stay in sync. No graphics.
 
 mod node;
+mod probe;
 
 use futures::StreamExt;
 use libp2p::core::multiaddr::Protocol;
@@ -182,6 +183,8 @@ struct Known {
     external: Vec<Multiaddr>,
     peer_addrs: HashMap<PeerId, HashSet<Multiaddr>>,
     connected: HashMap<PeerId, bool>, // value: relayed
+    /// The address each directly connected machine is at.
+    remote_ip: HashMap<PeerId, std::net::IpAddr>,
     /// Worst round trip to any peer since the last progress line,
     /// microseconds (as are the three below).
     ping_recent: u64,
@@ -204,6 +207,9 @@ impl Known {
                 // A direct connection replaces a relayed one.
                 let entry = self.connected.entry(peer).or_insert(relayed);
                 *entry = *entry && relayed;
+                if let Some(a) = direct_ip_port(&addr) {
+                    self.remote_ip.insert(peer, a.ip());
+                }
                 if !relayed && !inbound {
                     self.peer_addrs.entry(peer).or_default().insert(addr);
                 }
@@ -245,6 +251,21 @@ fn with_peer(a: &Multiaddr, peer: PeerId) -> Multiaddr {
     } else {
         a.clone().with(Protocol::P2p(peer))
     }
+}
+
+/// The IPv4 address and port of a direct (not relayed) address.
+fn direct_ip_port(a: &Multiaddr) -> Option<std::net::SocketAddr> {
+    let mut ip = None;
+    let mut port = None;
+    for p in a.iter() {
+        match p {
+            Protocol::Ip4(i) => ip = Some(i),
+            Protocol::Udp(n) | Protocol::Tcp(n) => port = Some(n),
+            Protocol::P2pCircuit => return None,
+            _ => {}
+        }
+    }
+    Some(std::net::SocketAddr::from((ip?, port?)))
 }
 
 // ---------- host ----------
@@ -370,7 +391,19 @@ async fn host(args: &[String]) -> Result<(), AnyError> {
         node::write_frame(stream, &encode_start(i as u8 + 1, &config, &roster)).await?;
     }
     println!("everyone is here: starting");
-    let outcome = play(node, known, packets_rx, config, 0, roster).await?;
+    // The plain-link probe listens two ports above the game's own port.
+    let game_port = known
+        .listening
+        .iter()
+        .filter(|a| a.to_string().contains("quic"))
+        .find_map(direct_ip_port)
+        .map(|a| a.port())
+        .unwrap_or(port);
+    let probe = match game_port.checked_add(probe::PORT_OFFSET) {
+        Some(p) if game_port != 0 => ProbePlan::Host { bind_port: p },
+        _ => ProbePlan::Off,
+    };
+    let outcome = play(node, known, packets_rx, config, 0, roster, probe).await?;
     drop(joiners);
     finish(outcome)
 }
@@ -453,7 +486,13 @@ async fn join(args: &[String]) -> Result<(), AnyError> {
     if !is_loopback(&addr) {
         node.cmd.send(Cmd::Listen(addr.clone().with(Protocol::P2pCircuit)))?;
     }
-    let outcome = play(node, known, packets_rx, start.config, start.you, start.roster).await?;
+    // Probe the host on a plain socket next to the game's port, if the
+    // invite address reaches the host directly.
+    let probe = match direct_ip_port(&addr) {
+        Some(a) => ProbePlan::Joiner { host_ip: a.ip(), invite_port: a.port() },
+        None => ProbePlan::Off,
+    };
+    let outcome = play(node, known, packets_rx, start.config, start.you, start.roster, probe).await?;
     drop(stream);
     finish(outcome)
 }
@@ -478,6 +517,15 @@ fn accept_game_streams(
         }
     });
     Ok(())
+}
+
+/// How this machine takes part in the plain-link probe (see `probe`).
+enum ProbePlan {
+    Off,
+    /// The host listens two ports above the game's own.
+    Host { bind_port: u16 },
+    /// A joiner probes the host at the address the invite reached it on.
+    Joiner { host_ip: std::net::IpAddr, invite_port: u16 },
 }
 
 /// One outgoing link: `STREAMS` independent streams to one peer, each fed
@@ -546,6 +594,9 @@ struct Outcome {
     /// Other machines in the match at the start.
     others: usize,
     woke_up: u32,
+    /// Times the connection to another machine in the match closed.
+    conn_lost: u32,
+    plain: probe::Totals,
 }
 
 async fn play(
@@ -555,6 +606,7 @@ async fn play(
     config: MatchConfig,
     me: u8,
     roster: Vec<RosterEntry>,
+    probe_plan: ProbePlan,
 ) -> Result<Outcome, AnyError> {
     let humans: Vec<u8> = roster.iter().map(|e| e.player).collect();
     let player_of: HashMap<PeerId, u8> = roster.iter().map(|e| (e.peer, e.player)).collect();
@@ -590,11 +642,78 @@ async fn play(
     let mut interval = tokio::time::interval(Duration::from_millis(10));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let total_s = config.max_ticks / sim::TICKS_PER_SECOND;
+    let probe_setup = match probe_plan {
+        ProbePlan::Off => probe::Setup::none(),
+        // Each joiner is heard only from the address it connected from.
+        ProbePlan::Host { bind_port } => probe::Setup {
+            bind_port,
+            target: None,
+            allowed: roster
+                .iter()
+                .filter(|e| e.player != me)
+                .filter_map(|e| Some((e.player, *known.remote_ip.get(&e.peer)?)))
+                .collect(),
+        },
+        // The host's probe port sits above its QUIC port. The roster says
+        // which that is; an invite may have been the TCP address.
+        ProbePlan::Joiner { host_ip, invite_port } => {
+            let game_port = host_entry
+                .and_then(|h| h.addrs.iter().filter(|a| a.to_string().contains("quic")).find_map(direct_ip_port))
+                .map(|a| a.port())
+                .unwrap_or(invite_port);
+            // The host answers from whichever of its addresses its own
+            // routing picks, which need not be the one on the invite (a
+            // desktop on both cable and Wi-Fi), so any address the host
+            // listed for itself will do.
+            let mut allowed = vec![(0, host_ip)];
+            for a in host_entry.iter().flat_map(|h| h.addrs.iter()).filter_map(direct_ip_port) {
+                if a.ip().is_loopback() == host_ip.is_loopback() && !allowed.contains(&(0, a.ip())) {
+                    allowed.push((0, a.ip()));
+                }
+            }
+            probe::Setup {
+                bind_port: 0,
+                target: game_port
+                    .checked_add(probe::PORT_OFFSET)
+                    .map(|p| std::net::SocketAddr::from((host_ip, p))),
+                allowed,
+            }
+        }
+    };
+    let probe = probe::Probe::start(probe_setup, config.seed, me);
+    let mut plain = probe::Totals::default();
+    let mut conn_lost = 0u32;
+    let mut live = u32::MAX;
 
     loop {
         interval.tick().await;
         let now = now_ms(&clock);
         while let Ok(ev) = node.events.try_recv() {
+            // Connections to the other machines opening and closing
+            // mid-match are worth a line each: they are rare and they
+            // explain stalls. Once the match is over here, machines
+            // leaving is not news. The match's own seconds stand still
+            // during a stall, so the real time is given as well.
+            let at = peer.world().tick / sim::TICKS_PER_SECOND;
+            let real = now / 1000;
+            match &ev {
+                NetEvent::Disconnected(p) if done_at.is_none() => {
+                    if let Some(n) = player_of.get(p) {
+                        conn_lost += 1;
+                        println!("note: at {at} s ({real} s on the clock) the connection to player {n} closed");
+                    }
+                }
+                NetEvent::Connected { peer: p, addr, relayed, .. } if done_at.is_none() => {
+                    if let Some(n) = player_of.get(p) {
+                        println!(
+                            "note: at {at} s ({real} s on the clock) connected to player {n} ({}, {})",
+                            if addr.to_string().contains("quic") { "QUIC" } else { "TCP" },
+                            if *relayed { "through a relay" } else { "directly" }
+                        );
+                    }
+                }
+                _ => {}
+            }
             known.absorb(ev, false);
         }
         while let Ok((from_peer, packet)) = packets.try_recv() {
@@ -619,6 +738,21 @@ async fn play(
             }
         }
         peer.frame(now);
+        // A player the match has replaced is no longer counted by the
+        // probe. If the plain link hears it again, that is worth a line:
+        // it says how long the network was really down.
+        if peer.live_humans() != live {
+            live = peer.live_humans();
+            probe.set_live(live);
+        }
+        for (n, silent_us) in probe.take_returns() {
+            println!(
+                "note: at {} s ({} s on the clock) the plain link heard player {n} again, after {} ms of silence",
+                peer.world().tick / sim::TICKS_PER_SECOND,
+                now / 1000,
+                silent_us / 1000
+            );
+        }
         for (to, msg) in peer.drain_out() {
             let Some(&to_peer) = peer_of.get(&to) else { continue };
             links.entry(to).or_insert_with(|| open_link(&node.control, to_peer)).pending.push(msg);
@@ -636,9 +770,22 @@ async fn play(
         if now >= last_report + 5000 && *peer.status() == Status::Running {
             last_report = now;
             let tick = peer.world().tick;
-            let waited = peer.stats.stalled_frames * 10;
+            let waited = peer.stats.stalled_ms;
+            let reading = probe.take();
+            let plain_text = if reading.heard {
+                format!(
+                    "ping {}, silence {} ms, lost {}",
+                    ms_text(reading.ping_us),
+                    reading.silence_us / 1000,
+                    reading.lost
+                )
+            } else if reading.replaced {
+                "n/a (the others were replaced)".to_string()
+            } else {
+                "n/a".to_string()
+            };
             println!(
-                "  {:>4} s of {total_s} s | order delay {} ms | ping (worst in last 5 s) {} | waited {} ms | hub: player {} | AI seats: {}",
+                "  {:>4} s of {total_s} s | order delay {} ms | ping (worst in last 5 s) {} | plain link: {plain_text} | waited {} ms | hub: player {} | AI seats: {}",
                 tick / sim::TICKS_PER_SECOND,
                 peer.delay_ticks() * 50,
                 ms_text(std::mem::take(&mut known.ping_recent)),
@@ -648,7 +795,13 @@ async fn play(
             );
         }
         match (peer.status() != &Status::Running, done_at) {
-            (true, None) => done_at = Some(now),
+            (true, None) => {
+                done_at = Some(now);
+                // Close the probe's books here: the other machines exit
+                // in the next few seconds and that silence is not news.
+                let _ = probe.take();
+                plain = probe.totals();
+            }
             // Stay up a few seconds: the hub must pass on the last inputs
             // and everyone's final hash must cross.
             (true, Some(t)) if now > t + 4000 => break,
@@ -667,7 +820,7 @@ async fn play(
         status: peer.status().clone(),
         mean_delay_ms: peer.stats.mean_delay_ms(summary.ticks),
         peak_delay_ms: peer.stats.delay_max as u64 * 50,
-        waited_ms: peer.stats.stalled_frames * 10,
+        waited_ms: peer.stats.stalled_ms,
         hub: peer.hub(),
         hub_changes: peer.stats.hub_changes,
         drops: peer.stats.drops,
@@ -677,6 +830,8 @@ async fn play(
         ping_worst_ms: ms_number(known.ping_worst),
         others: humans.len() - 1,
         woke_up: peer.stats.wakeups,
+        conn_lost,
+        plain,
         summary,
         record_file,
     })
@@ -704,7 +859,7 @@ fn finish(o: Outcome) -> Result<(), AnyError> {
     };
     // One machine-readable line; `local` and CI parse it.
     println!(
-        "RESULT player={} status={status} ticks={} final={} chain={} mean_delay_ms={} peak_delay_ms={} waited_ms={} hub={} hub_changes={} ai_takeovers={} relayed_peers={} confirmed_by={} ping_mean_ms={} ping_worst_ms={}",
+        "RESULT player={} status={status} ticks={} final={} chain={} mean_delay_ms={} peak_delay_ms={} waited_ms={} hub={} hub_changes={} ai_takeovers={} relayed_peers={} confirmed_by={} ping_mean_ms={} ping_worst_ms={} froze={} conn_lost={} plain_link={}",
         o.me,
         o.summary.ticks,
         hex(&o.summary.final_hash),
@@ -719,6 +874,20 @@ fn finish(o: Outcome) -> Result<(), AnyError> {
         o.confirmed_by,
         o.ping_mean_ms,
         o.ping_worst_ms,
+        o.woke_up,
+        o.conn_lost,
+        if o.plain.heard {
+            format!(
+                "yes plain_ping_mean_ms={} plain_ping_worst_ms={} plain_silence_worst_ms={} plain_lost={} plain_received={}",
+                ms_number(o.plain.ping_mean_us),
+                ms_number(o.plain.ping_worst_us),
+                o.plain.silence_worst_us / 1000,
+                o.plain.lost,
+                o.plain.received
+            )
+        } else {
+            "no".to_string()
+        },
     );
     println!("match record saved as {}", o.record_file);
     match o.status {

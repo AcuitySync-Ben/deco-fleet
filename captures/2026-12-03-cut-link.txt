@@ -1,0 +1,152 @@
+# Session capture, 2026-12-03, cut-link runs (no graphics yet, so the capture is the test output)
+# Machine: cloud Linux VM, 2 cores. Two copies of deco-net on one machine; tools/blackout.py drops
+# packets between them for a set time. Lines are stamped with seconds since the match started.
+# H = host, J = joiner. Progress lines with no waiting are left out. Hashes shortened.
+
+## Source of build 41827eb, built here (before this session's change): how long the match waits for a cut of each length
+$ blackout.py deco-net 2 15:0.5 30:1 45:2 60:3 80:5
+  15.01 * LINK CUT (both) for 0.5 s
+  15.57 * LINK BACK
+  20.00 J     19 s of 120 s | order delay 100 ms | ping (worst in last 5 s) 387.2 ms | waited 390 ms | hub: player 0 | AI seats: 0
+  20.00 H     19 s of 120 s | order delay 100 ms | ping (worst in last 5 s) 386.9 ms | waited 400 ms | hub: player 0 | AI seats: 0
+  30.01 * LINK CUT (both) for 1.0 s
+  31.07 * LINK BACK
+  35.00 H     33 s of 120 s | order delay 100 ms | ping (worst in last 5 s) 522.1 ms | waited 930 ms | hub: player 0 | AI seats: 0
+  35.00 J     33 s of 120 s | order delay 100 ms | ping (worst in last 5 s) 522.3 ms | waited 930 ms | hub: player 0 | AI seats: 0
+  45.01 * LINK CUT (both) for 2.0 s
+  47.06 * LINK BACK
+  50.00 H     46 s of 120 s | order delay 100 ms | ping (worst in last 5 s) 2002.4 ms | waited 1950 ms | hub: player 0 | AI seats: 0
+  50.01 J     46 s of 120 s | order delay 100 ms | ping (worst in last 5 s) 2002.2 ms | waited 1960 ms | hub: player 0 | AI seats: 0
+  60.01 * LINK CUT (both) for 3.0 s
+  63.05 * LINK BACK
+  65.01 J     58 s of 120 s | order delay 100 ms | ping (worst in last 5 s) 3539.0 ms | waited 3490 ms | hub: player 0 | AI seats: 0
+  65.02 H     58 s of 120 s | order delay 100 ms | ping (worst in last 5 s) 3538.8 ms | waited 3490 ms | hub: player 0 | AI seats: 0
+  80.01 * LINK CUT (both) for 5.0 s
+  85.02 J     73 s of 120 s | order delay 100 ms | ping (worst in last 5 s) n/a | waited 4850 ms | hub: player 0 | AI seats: 0
+  85.03 H     73 s of 120 s | order delay 100 ms | ping (worst in last 5 s) n/a | waited 4860 ms | hub: player 0 | AI seats: 0
+  85.07 * LINK BACK
+  90.02 J     73 s of 120 s | order delay 100 ms | ping (worst in last 5 s) 8912.1 ms | waited 4570 ms | hub: player 0 | AI seats: 0
+  90.03 H     73 s of 120 s | order delay 100 ms | ping (worst in last 5 s) 8912.2 ms | waited 4560 ms | hub: player 0 | AI seats: 0
+ 140.21 H RESULT player=0 status=finished ticks=2400 final=3e015652... chain=df4c4c61... mean_delay_ms=100 peak_delay_ms=100 waited_ms=16190 hub=0 hub_changes=0 ai_takeovers=0 relayed_peers=0 confirmed_by=1 ping_mean_ms=122.1 ping_worst_ms=8912.2
+ 140.21 H OK: this machine finished the match in sync with 1 other machine(s).
+ 140.21 J RESULT player=1 status=finished ticks=2400 final=3e015652... chain=df4c4c61... mean_delay_ms=100 peak_delay_ms=100 waited_ms=16190 hub=0 hub_changes=0 ai_takeovers=0 relayed_peers=0 confirmed_by=1 ping_mean_ms=122.1 ping_worst_ms=8912.1
+ 140.21 J OK: this machine finished the match in sync with 1 other machine(s).
+
+$ blackout.py deco-net 1 15:4.2 35:8.3      (8.3 s is under the 10 s silence rule, and still breaks the match)
+  15.01 * LINK CUT (both) for 4.2 s
+  19.25 * LINK BACK
+  20.01 J     15 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 4066.8 ms | waited 4070 ms | hub: player 0 | AI seats: 0
+  20.02 H     15 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 4066.5 ms | waited 4070 ms | hub: player 0 | AI seats: 0
+  35.01 * LINK CUT (both) for 8.3 s
+  40.01 J     31 s of 60 s | order delay 100 ms | ping (worst in last 5 s) n/a | waited 4840 ms | hub: player 0 | AI seats: 0
+  40.02 H     31 s of 60 s | order delay 100 ms | ping (worst in last 5 s) n/a | waited 4850 ms | hub: player 0 | AI seats: 0
+  43.35 * LINK BACK
+  45.01 J     31 s of 60 s | order delay 100 ms | ping (worst in last 5 s) n/a | waited 4990 ms | hub: player 1 | AI seats: 1
+  45.02 H     31 s of 60 s | order delay 100 ms | ping (worst in last 5 s) n/a | waited 4960 ms | hub: player 0 | AI seats: 1
+  77.90 H RESULT player=0 status=finished ticks=1200 final=f4f509a5... chain=df38e223... mean_delay_ms=100 peak_delay_ms=100 waited_ms=13880 hub=0 hub_changes=0 ai_takeovers=1 relayed_peers=0 confirmed_by=0 ping_mean_ms=127.2 ping_worst_ms=4066.5
+  77.90 H FINISHED ALONE: no other machine confirmed this result.
+  77.90 H error: the match was not completed together
+  77.92 J RESULT player=1 status=finished ticks=1200 final=57e4229f... chain=758207df... mean_delay_ms=100 peak_delay_ms=100 waited_ms=13900 hub=1 hub_changes=1 ai_takeovers=1 relayed_peers=0 confirmed_by=0 ping_mean_ms=127.2 ping_worst_ms=4066.8
+  77.92 J FINISHED ALONE: no other machine confirmed this result.
+  77.92 J error: the match was not completed together
+
+## New build: the plain-link probe tells the cases apart
+$ blackout.py deco-net 1 12:3 25:3:to_join 38:3:to_host      (network dead: both ways, then one way each)
+  12.02 * LINK CUT (both) for 3.0 s
+  15.00 H     12 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 0.4 ms | plain link: ping 0.0 ms, silence 2998 ms, lost 0 | waited 2810 ms | hub: player 0 | AI seats: 0
+  15.00 J     12 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 0.2 ms | plain link: ping 0.1 ms, silence 2998 ms, lost 0 | waited 2810 ms | hub: player 0 | AI seats: 0
+  15.15 * LINK BACK
+  20.00 H     16 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 3017.8 ms | plain link: ping 0.2 ms, silence 125 ms, lost 30 | waited 219 ms | hub: player 0 | AI seats: 0
+  20.01 J     16 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 3017.6 ms | plain link: ping 0.2 ms, silence 205 ms, lost 31 | waited 219 ms | hub: player 0 | AI seats: 0
+  25.01 * LINK CUT (to_join) for 3.0 s
+  28.07 * LINK BACK
+  30.00 H     24 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 2826.8 ms | plain link: ping 0.1 ms, silence 124 ms, lost 0 | waited 2740 ms | hub: player 0 | AI seats: 0
+  30.01 J     24 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 2826.5 ms | plain link: ping 0.1 ms, silence 3099 ms, lost 30 | waited 2881 ms | hub: player 0 | AI seats: 0
+  38.01 * LINK CUT (to_host) for 3.0 s
+  40.00 H     32 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 0.3 ms | plain link: ping 0.1 ms, silence 1994 ms, lost 0 | waited 1990 ms | hub: player 0 | AI seats: 0
+  40.03 J     32 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 0.3 ms | plain link: ping 0.1 ms, silence 120 ms, lost 0 | waited 1672 ms | hub: player 0 | AI seats: 0
+  41.09 * LINK BACK
+  45.00 H     36 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 2974.9 ms | plain link: ping 0.2 ms, silence 1117 ms, lost 30 | waited 1030 ms | hub: player 0 | AI seats: 0
+  45.03 J     36 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 2975.0 ms | plain link: ping 0.2 ms, silence 120 ms, lost 0 | waited 1069 ms | hub: player 0 | AI seats: 0
+  55.03 J     46 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 0.2 ms | plain link: ping 0.1 ms, silence 120 ms, lost 0 | waited 47 ms | hub: player 0 | AI seats: 0
+  72.72 J RESULT player=1 status=finished ticks=1200 final=502e6ef0... chain=d44de338... mean_delay_ms=100 peak_delay_ms=100 waited_ms=8708 hub=0 hub_changes=0 ai_takeovers=0 relayed_peers=0 confirmed_by=1 ping_mean_ms=135.9 ping_worst_ms=3017.6 froze=0 conn_lost=0 plain_link=yes plain_ping_mean_ms=0.0 plain_ping_worst_ms=0.2 plain_silence_worst_ms=3203 plain_lost=61 plain_received=626
+  72.72 J OK: this machine finished the match in sync with 1 other machine(s).
+  72.80 H RESULT player=0 status=finished ticks=1200 final=502e6ef0... chain=d44de338... mean_delay_ms=100 peak_delay_ms=100 waited_ms=8789 hub=0 hub_changes=0 ai_takeovers=0 relayed_peers=0 confirmed_by=1 ping_mean_ms=135.9 ping_worst_ms=3017.8 froze=0 conn_lost=0 plain_link=yes plain_ping_mean_ms=0.0 plain_ping_worst_ms=2.9 plain_silence_worst_ms=3123 plain_lost=60 plain_received=628
+  72.80 H OK: this machine finished the match in sync with 1 other machine(s).
+
+$ CUT=game blackout.py deco-net 1 12:3 30:5      (only the game's port is cut: the plain link keeps running)
+  12.01 * LINK CUT (both) for 3.0 s
+  15.00 J     12 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 0.1 ms | plain link: ping 0.1 ms, silence 120 ms, lost 0 | waited 2810 ms | hub: player 0 | AI seats: 0
+  15.00 H     12 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 0.1 ms | plain link: ping 0.1 ms, silence 120 ms, lost 0 | waited 2802 ms | hub: player 0 | AI seats: 0
+  15.10 * LINK BACK
+  20.01 J     16 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 3009.1 ms | plain link: ping 0.1 ms, silence 120 ms, lost 0 | waited 202 ms | hub: player 0 | AI seats: 0
+  20.01 H     16 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 3009.4 ms | plain link: ping 0.1 ms, silence 120 ms, lost 0 | waited 210 ms | hub: player 0 | AI seats: 0
+  30.01 * LINK CUT (both) for 5.0 s
+  35.01 J     27 s of 60 s | order delay 100 ms | ping (worst in last 5 s) n/a | plain link: ping 0.2 ms, silence 120 ms, lost 0 | waited 4850 ms | hub: player 0 | AI seats: 0
+  35.02 H     27 s of 60 s | order delay 100 ms | ping (worst in last 5 s) n/a | plain link: ping 0.1 ms, silence 120 ms, lost 0 | waited 4861 ms | hub: player 0 | AI seats: 0
+  35.10 * LINK BACK
+  40.01 J     31 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 5460.1 ms | plain link: ping 0.1 ms, silence 119 ms, lost 0 | waited 661 ms | hub: player 0 | AI seats: 0
+  40.02 H     31 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 5429.0 ms | plain link: ping 0.3 ms, silence 119 ms, lost 0 | waited 649 ms | hub: player 0 | AI seats: 0
+  72.53 J RESULT player=1 status=finished ticks=1200 final=502e6ef0... chain=d44de338... mean_delay_ms=100 peak_delay_ms=100 waited_ms=8523 hub=0 hub_changes=0 ai_takeovers=0 relayed_peers=0 confirmed_by=1 ping_mean_ms=130.5 ping_worst_ms=5460.1 froze=0 conn_lost=0 plain_link=yes plain_ping_mean_ms=0.0 plain_ping_worst_ms=0.2 plain_silence_worst_ms=123 plain_lost=0 plain_received=685
+  72.53 J OK: this machine finished the match in sync with 1 other machine(s).
+  72.54 H RESULT player=0 status=finished ticks=1200 final=502e6ef0... chain=d44de338... mean_delay_ms=100 peak_delay_ms=100 waited_ms=8522 hub=0 hub_changes=0 ai_takeovers=0 relayed_peers=0 confirmed_by=1 ping_mean_ms=130.5 ping_worst_ms=5429.0 froze=0 conn_lost=0 plain_link=yes plain_ping_mean_ms=0.0 plain_ping_worst_ms=0.3 plain_silence_worst_ms=123 plain_lost=0 plain_received=686
+  72.54 H OK: this machine finished the match in sync with 1 other machine(s).
+
+$ blackout.py deco-net 1 12:3 28:12      (a 12 s cut)
+  12.02 * LINK CUT (both) for 3.0 s
+  15.00 H     12 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 0.4 ms | plain link: ping 0.0 ms, silence 3083 ms, lost 0 | waited 2810 ms | hub: player 0 | AI seats: 0
+  15.01 J     12 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 0.2 ms | plain link: ping 0.1 ms, silence 2996 ms, lost 0 | waited 2811 ms | hub: player 0 | AI seats: 0
+  15.16 * LINK BACK
+  20.00 H     17 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 2937.5 ms | plain link: ping 0.3 ms, silence 120 ms, lost 31 | waited 140 ms | hub: player 0 | AI seats: 0
+  20.01 J     17 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 2937.4 ms | plain link: ping 0.2 ms, silence 207 ms, lost 31 | waited 130 ms | hub: player 0 | AI seats: 0
+  28.02 * LINK CUT (both) for 12.0 s
+  30.01 H     25 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 0.5 ms | plain link: ping 0.1 ms, silence 2009 ms, lost 0 | waited 1820 ms | hub: player 0 | AI seats: 0
+  30.02 J     25 s of 60 s | order delay 100 ms | ping (worst in last 5 s) 0.3 ms | plain link: ping 0.1 ms, silence 2018 ms, lost 0 | waited 1830 ms | hub: player 0 | AI seats: 0
+  35.01 H     25 s of 60 s | order delay 100 ms | ping (worst in last 5 s) n/a | plain link: ping n/a, silence 4999 ms, lost 0 | waited 4992 ms | hub: player 0 | AI seats: 0
+  35.02 J     25 s of 60 s | order delay 100 ms | ping (worst in last 5 s) n/a | plain link: ping n/a, silence 5000 ms, lost 0 | waited 5001 ms | hub: player 0 | AI seats: 0
+  38.01 H note: at 25 s (38 s on the clock) the connection to player 1 closed
+  38.05 J note: at 25 s (38 s on the clock) the connection to player 0 closed
+  40.01 H     27 s of 60 s | order delay 100 ms | ping (worst in last 5 s) n/a | plain link: ping n/a, silence 3000 ms, lost 0 | waited 2990 ms | hub: player 0 | AI seats: 1
+  40.02 J     27 s of 60 s | order delay 100 ms | ping (worst in last 5 s) n/a | plain link: ping n/a, silence 3009 ms, lost 0 | waited 3000 ms | hub: player 1 | AI seats: 1
+  40.13 H note: at 27 s (40 s on the clock) the plain link heard player 1 again, after 12119 ms of silence
+  40.20 * LINK BACK
+  40.22 J note: at 27 s (40 s on the clock) the plain link heard player 0 again, after 12215 ms of silence
+  41.02 J note: at 28 s (41 s on the clock) connected to player 0 (QUIC, directly)
+  41.02 H note: at 28 s (41 s on the clock) connected to player 1 (QUIC, directly)
+  45.03 J RESULT player=1 status=dropped ticks=564 final=15325665... chain=1e76576c... mean_delay_ms=100 peak_delay_ms=100 waited_ms=12772 hub=1 hub_changes=1 ai_takeovers=2 relayed_peers=0 confirmed_by=0 ping_mean_ms=95.0 ping_worst_ms=2937.4 froze=0 conn_lost=1 plain_link=yes plain_ping_mean_ms=0.0 plain_ping_worst_ms=0.4 plain_silence_worst_ms=10028 plain_lost=31 plain_received=249
+  45.03 J error: this machine lost contact and was replaced by an AI admiral; the match went on without it
+  55.02 H note: at 42 s (55 s on the clock) the connection to player 1 closed
+  76.77 H RESULT player=0 status=finished ticks=1200 final=cdfb077b... chain=e6f043c3... mean_delay_ms=100 peak_delay_ms=100 waited_ms=12752 hub=0 hub_changes=0 ai_takeovers=1 relayed_peers=0 confirmed_by=0 ping_mean_ms=95.1 ping_worst_ms=2937.5 froze=0 conn_lost=2 plain_link=yes plain_ping_mean_ms=0.0 plain_ping_worst_ms=0.4 plain_silence_worst_ms=10009 plain_lost=31 plain_received=250
+  76.77 H FINISHED ALONE: no other machine confirmed this result.
+  76.77 H error: the match was not completed together
+
+## New build: whole matches between 4 copies, as CI runs them
+$ deco-net local --players 4 --minutes 1
+deco-fleet network test, build local
+local match: 4 copies of the program on this computer, 1 min, real sockets
+  [copy 0] RESULT player=0 status=finished ticks=1200 final=f564efa6... chain=1dded02f... mean_delay_ms=100 peak_delay_ms=100 waited_ms=0 hub=0 hub_changes=0 ai_takeovers=0 relayed_peers=0 confirmed_by=3 ping_mean_ms=0.2 ping_worst_ms=0.9 froze=0 conn_lost=0 plain_link=yes plain_ping_mean_ms=0.0 plain_ping_worst_ms=1.5 plain_silence_worst_ms=120 plain_lost=0 plain_received=1800
+  [copy 2] RESULT player=1 status=finished ticks=1200 final=f564efa6... chain=1dded02f... mean_delay_ms=100 peak_delay_ms=100 waited_ms=0 hub=0 hub_changes=0 ai_takeovers=0 relayed_peers=0 confirmed_by=3 ping_mean_ms=0.3 ping_worst_ms=11.7 froze=0 conn_lost=0 plain_link=yes plain_ping_mean_ms=0.0 plain_ping_worst_ms=2.5 plain_silence_worst_ms=120 plain_lost=0 plain_received=599
+  [copy 3] RESULT player=3 status=finished ticks=1200 final=f564efa6... chain=1dded02f... mean_delay_ms=100 peak_delay_ms=100 waited_ms=0 hub=0 hub_changes=0 ai_takeovers=0 relayed_peers=0 confirmed_by=3 ping_mean_ms=0.3 ping_worst_ms=11.7 froze=0 conn_lost=0 plain_link=yes plain_ping_mean_ms=0.0 plain_ping_worst_ms=2.1 plain_silence_worst_ms=120 plain_lost=0 plain_received=599
+  [copy 1] RESULT player=2 status=finished ticks=1200 final=f564efa6... chain=1dded02f... mean_delay_ms=100 peak_delay_ms=100 waited_ms=0 hub=0 hub_changes=0 ai_takeovers=0 relayed_peers=0 confirmed_by=3 ping_mean_ms=0.2 ping_worst_ms=3.7 froze=0 conn_lost=0 plain_link=yes plain_ping_mean_ms=0.0 plain_ping_worst_ms=0.4 plain_silence_worst_ms=100 plain_lost=0 plain_received=600
+4 copies finished | all in sync: YES | worst mean order delay 100 ms | AI takeovers 0 | final f564efa6eb4bccb3
+LOCAL MATCH PASSED
+
+$ deco-net local --players 4 --minutes 1 --kill-one-at 15
+deco-fleet network test, build local
+local match: 4 copies of the program on this computer, 1 min, real sockets
+  killed copy 3 at 15 s (an ordinary player)
+  [copy 0] RESULT player=0 status=finished ticks=1200 final=18c5a8b6... chain=d9bd9061... mean_delay_ms=100 peak_delay_ms=100 waited_ms=9812 hub=0 hub_changes=0 ai_takeovers=1 relayed_peers=0 confirmed_by=2 ping_mean_ms=0.2 ping_worst_ms=0.8 froze=0 conn_lost=1 plain_link=yes plain_ping_mean_ms=0.0 plain_ping_worst_ms=4.9 plain_silence_worst_ms=10019 plain_lost=0 plain_received=1549
+  [copy 2] RESULT player=1 status=finished ticks=1200 final=18c5a8b6... chain=d9bd9061... mean_delay_ms=100 peak_delay_ms=100 waited_ms=9822 hub=0 hub_changes=0 ai_takeovers=1 relayed_peers=0 confirmed_by=2 ping_mean_ms=0.2 ping_worst_ms=3.0 froze=0 conn_lost=1 plain_link=yes plain_ping_mean_ms=0.0 plain_ping_worst_ms=2.0 plain_silence_worst_ms=120 plain_lost=0 plain_received=698
+  [copy 1] RESULT player=3 status=finished ticks=1200 final=18c5a8b6... chain=d9bd9061... mean_delay_ms=100 peak_delay_ms=100 waited_ms=9829 hub=0 hub_changes=0 ai_takeovers=1 relayed_peers=0 confirmed_by=2 ping_mean_ms=0.2 ping_worst_ms=2.4 froze=0 conn_lost=1 plain_link=yes plain_ping_mean_ms=0.0 plain_ping_worst_ms=5.0 plain_silence_worst_ms=120 plain_lost=0 plain_received=698
+3 copies finished | all in sync: YES | worst mean order delay 100 ms | AI takeovers 1 | final 18c5a8b6eaac285d
+LOCAL MATCH PASSED
+
+$ deco-net local --players 4 --minutes 1 --kill-hub-at 15
+deco-fleet network test, build local
+local match: 4 copies of the program on this computer, 1 min, real sockets
+  killed copy 0 at 15 s (the hub)
+  [copy 3] RESULT player=1 status=finished ticks=1200 final=e1000dc9... chain=00d25fbc... mean_delay_ms=100 peak_delay_ms=100 waited_ms=9862 hub=1 hub_changes=1 ai_takeovers=1 relayed_peers=0 confirmed_by=2 ping_mean_ms=0.1 ping_worst_ms=1.9 froze=0 conn_lost=1 plain_link=yes plain_ping_mean_ms=0.0 plain_ping_worst_ms=0.5 plain_silence_worst_ms=10020 plain_lost=0 plain_received=150
+  [copy 1] RESULT player=2 status=finished ticks=1200 final=e1000dc9... chain=00d25fbc... mean_delay_ms=106 peak_delay_ms=150 waited_ms=9866 hub=1 hub_changes=1 ai_takeovers=1 relayed_peers=0 confirmed_by=2 ping_mean_ms=0.1 ping_worst_ms=1.4 froze=0 conn_lost=1 plain_link=yes plain_ping_mean_ms=0.0 plain_ping_worst_ms=0.7 plain_silence_worst_ms=10024 plain_lost=0 plain_received=150
+  [copy 2] RESULT player=3 status=finished ticks=1200 final=e1000dc9... chain=00d25fbc... mean_delay_ms=100 peak_delay_ms=100 waited_ms=9871 hub=1 hub_changes=1 ai_takeovers=1 relayed_peers=0 confirmed_by=2 ping_mean_ms=0.1 ping_worst_ms=1.0 froze=0 conn_lost=1 plain_link=yes plain_ping_mean_ms=0.0 plain_ping_worst_ms=3.2 plain_silence_worst_ms=10030 plain_lost=0 plain_received=150
+3 copies finished | all in sync: YES | worst mean order delay 106 ms | AI takeovers 1 | final e1000dc9cb2d0f7d
+LOCAL MATCH PASSED

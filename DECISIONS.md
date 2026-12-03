@@ -4,6 +4,141 @@ Dated log of engineering decisions and placeholder numbers. Newest first.
 Fable decides these alone (see DESIGN.md, "Working rules for Fable").
 Anything a player would notice goes to BEN-QUEUE.md instead.
 
+## 2026-12-03 — Third two-computer test: every stall is a dead link
+
+**Result** (build 41827eb on both, desktop host, laptop joiner, home
+network): not completed together. In sync for 271 s with five stalls,
+then contact was lost for more than 10 s. Each machine replaced the other
+with an AI admiral. The desktop then received the laptop's notice and
+stopped (dropped at tick 5446); the laptop finished alone. Neither
+printed "in sync".
+
+**The waits line up with ping, every time.** Four stalls, near 56, 83,
+175 and 194 s of match time: in each, both machines report a ping of 2.8
+to 5.8 s in the same 5 s window (4.2/3.2, 2.8/2.8, 3.8/3.7, 5.8/5.8 s,
+host/laptop). A fifth at 226 s is small (0.2 and 0.5 s). Outside the
+stalls the worst ping in a window is 4 to 77 ms. So during a stall
+nothing crossed on the game's connection; the lockstep logic was not
+idling on a healthy link.
+
+**What this does not settle.** The ping rides the same QUIC connection as
+the game. A dead network and a transport stuck inside our own program
+look the same in these logs. Cause still not established.
+
+**Reproduced on purpose.** Two copies on one Linux machine, with a
+packet-drop rule between them for a set time (`tools/blackout.py`; needs
+root and iptables). Cut in both directions, one run each:
+
+| Link cut for | Match waited |
+| --- | --- |
+| 0.5 s | 0.4 s |
+| 1 s | 0.9 s |
+| 2 s | 2.0 s |
+| 3 s | 3.5 s |
+| 4.2 s | 4.1 s |
+| 5 s | 9.4 s |
+| 8.3 s | never recovered: match broken |
+
+The wait after a cut varies from run to run: three runs with a 5 s cut
+waited 5.2, 7.9 and 9.4 s. Output is in
+`captures/2026-12-03-cut-link.txt`.
+
+What the runs show:
+
+1. The log pattern is the one in Ben's logs: a line with a wait and a
+   quiet ping, then a line with a ping of several seconds, the same value
+   on both machines. A cut in one direction only gives the same numbers
+   on both machines as a cut in both, so ping cannot show direction.
+2. Recovery can be late. The transport resends on a timer that doubles
+   each time nothing gets through, so when the link returns the match
+   sits until the next retry. A 5 s cut cost up to 9.4 s.
+3. A cut of 8.3 s, shorter than the 10 s silence rule, ended the match:
+   no retry landed before the rule fired. The QUIC connection's idle
+   limit is also 10 s (libp2p-quic default), so the connection closes at
+   the moment players are replaced and whatever was in flight on it is
+   lost, including the notice telling a player it was replaced.
+4. After a long cut the outcome is a race. Seen three ways: host yields
+   (Ben's run and one run here), joiner yields (two runs here), both
+   finish alone with different results (two runs here). Every machine reported it honestly
+   ("dropped" or "FINISHED ALONE"); none claimed to be in sync.
+
+**A risk found by reading the code, not yet shown in the lab.** Since the
+sleep fix, news of your own replacement is taken from anyone. A machine
+that was cut off, made itself hub and replaced everybody can, once its
+link returns, deliver those notices, and each machine that receives one
+obeys. In a 16-machine match one bad link could knock out the healthy
+majority. This belongs with the partition rule (known limit): the side
+that kept most of the machines must win, and a cut-off machine must
+yield. Not changed in this round.
+
+**"Waited" under-read on Windows.** It counted loop passes at 10 ms each.
+On Windows the passes come about every 15 to 16 ms (the default Windows
+timer tick): in a 5 s window with no progress the old build printed
+3,140 to 3,300 ms. Ben's 18.3 s of waiting was about 28 s. It is now
+counted in real milliseconds (`Stats::stalled_ms`): each waiting pass
+counts for the time since the pass before it, at most one tick (50 ms).
+The lab still counts frames, which are exactly 10 ms there, so lab output
+is unchanged. Side effect
+not yet addressed: the 10 ms game loop and the hub's 20 ms batch both run
+about half again slower on Windows than intended.
+
+**Seen and not explained:** on Ben's network the worst ping per window
+clusters near 15, 24 and 30 ms, where a home network should give a few
+ms. The plain ping below will show whether the extra is in the network
+or in our transport.
+
+**Change: plain-link probe** (`p2p/src/probe.rs`). Each machine opens one
+ordinary UDP socket on its own thread: no libp2p, no QUIC, no async
+runtime. The host's is on the game port plus 2 (47802 by default);
+joiners send to it from any port. Ten numbered packets a second each
+way, each answered at once (so about twenty small packets a second each
+way between the host and each joiner). Every progress line now shows,
+for that socket, the plain ping, the longest silence and the packets
+lost; RESULT carries the totals. How to read the next log:
+
+- silence on both machines during a stall, with packets lost: the
+  network between them (or one machine's network stack) was dead;
+- silence on one machine only, with packets lost there: dead in one
+  direction, toward that machine;
+- silence with nothing lost: the packets came late in a bunch. Either
+  something on the way held them (a Wi-Fi access point does this for a
+  sleeping radio), or that machine itself stalled; `froze` only catches
+  stalls over 2 s, so compare with the other machine;
+- no silence while the game's ping spikes: the network was fine and the
+  fault is in our transport.
+
+The first, second and fourth were produced here with cuts of each kind
+and read correctly; the third has not been produced. Packets are taken
+only from machines in the match: the right player number, from the
+address that player's game connection came from (for the host, from any
+address it listed for itself). A player the match has replaced is no
+longer counted, so a machine left playing alone prints "n/a (the others
+were replaced)". The probe keeps asking a replaced player for a minute,
+and prints a note if it hears it again with how long it had been silent:
+that is the true length of the outage on the plain link. No note does
+not mean the link stayed down: it means nothing was heard within the
+minute, or the other program had already stopped. Limits: it
+works only where a joiner reaches the host directly at the address on
+its invite (same network using the home address, or port 47802 forwarded
+as well); otherwise it prints "n/a". Joiner-to-joiner paths are not
+measured. Nothing in the match depends on it. No new dependency; it is a
+new connection, so it is listed in BEN-QUEUE.md.
+
+**Also new in the output.** A note when a connection to another machine
+closes or opens mid-match (QUIC or TCP, direct or relayed), stamped with
+both the match's seconds and real seconds, since the match's own clock
+stands still during a stall. An incoming relayed connection was being
+counted as direct (`relayed_peers` and the "through a relay" wording);
+the node now asks the connection itself. RESULT gains
+`froze` (times this program found it had been frozen), `conn_lost` and
+the plain-link totals.
+
+**Left alone on purpose** while the cause is open: retry timing, the two
+10 s limits, the partition rule. If the probe says "network": inputs as
+datagrams with our own redundancy (recovery the instant the link
+returns), a connection idle limit longer than the silence rule, and the
+partition rule. If it says "transport": hunt it there first.
+
 ## 2026-12-03 — Second two-computer test: in sync, with stalls
 
 **Result** (build 36c08bc, desktop host, laptop joiner, home network):

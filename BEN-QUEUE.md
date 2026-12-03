@@ -2,6 +2,26 @@
 
 Open items for Ben, newest first. Each has a proposed default.
 
+## 2026-12-03 — after the third two-computer test
+
+1. **Run the two-computer test once more, on the new download.** Same as
+   last time: desktop hosts, laptop joins, laptop left exactly as it was.
+   Paste both windows. You have the right download if the progress lines
+   contain the words "plain link". If Windows asks about network access
+   again, click Allow. This run tells me whether the stalls are your
+   home network or the program.
+
+2. **Is the desktop on a network cable or on Wi-Fi?** One word. It
+   changes how I read the result.
+
+3. **The test program now opens a second, tiny connection** between the
+   computers in a match, for measuring only: about twenty small packets
+   a second each way between the host and each other computer, and it
+   listens only to computers in the match. It is already in the new
+   download, because the next test needs it. Default: keep it through
+   Phase 0, then remove it or keep it as a diagnostic. Say so if you
+   want it out sooner.
+
 ## 2026-12-03 — after the first two-computer test
 
 1. **Your router did not open a port (no UPnP).** For a friend on another
@@ -11,14 +31,7 @@ Open items for Ben, newest first. Each has a proposed default.
    (b) Turn on UPnP in your router's settings.
    (c) Forward UDP port 47800 to your desktop in your router's settings.
 
-2. **Rerun the two-computer test with the new build**, laptop set not to
-   sleep (plugged in, lid open, or sleep set to Never for the test).
-
 ## 2026-12-03 — after the move to 3D
-
-1. **Push this round** (Fable still cannot). Then the download on the
-   Releases page is rebuilt with the 3D core. Old and new builds refuse
-   to play each other, so everyone testing needs the same download.
 
 2. **Write the reason ships have a top speed.** Yours: it is lore.
    Placeholder in DESIGN.md: `[[BEN: in-world reason ships have a top
@@ -40,20 +53,10 @@ Open items for Ben, newest first. Each has a proposed default.
 
 ## 2026-12-02 — after Phase 0, part two
 
-1. **Run the two-computer test.** (Blocked on you; this is the point of
-   part two.) Everything passes between programs on one machine. Nothing
-   has crossed a real home router. Download the Windows test build from
-   the repo's Releases page (`phase0-test`), unzip it on your desktop and
-   your laptop, read `READ-ME-FIRST.txt`. First `2-TEST-ON-THIS-PC`, then
-   host on one and join from the other. Send back the RESULT lines.
-
 2. **Then the same with one friend on another network.** This is the
    first real internet test. If they cannot join, the note the host
    prints says why (usually the router did not open the port). Send me
    what both screens say.
-
-3. **Benchmark on the Ryzen.** Still open from part one, now one
-   double-click: `1-BENCHMARK` in the same download.
 
 4. **UPnP: keep or remove?** The host asks the home router to open a port
    so people on other networks can join without a relay. It contacts only
@@ -74,12 +77,16 @@ Open items for Ben, newest first. Each has a proposed default.
    download link only works for others while it stays public. Default:
    leave public.
 
-8. **Let Fable push.** Claude has read-only access to the repo, so each
-   round still needs you to push. Installing the Claude GitHub App on the
-   repo removes that step. Default: install it.
-
 ## Resolved
 
+Numbers above keep the ones they were given; gaps are items that moved
+here.
+
+- 2026-12-03: two-computer test run three times (first: laptop slept;
+  36c08bc: in sync with stalls; 41827eb: contact lost at 271 s).
+- 2026-12-03: the Claude GitHub App is installed; Fable pushes.
+- 2026-12-03: benchmark on the Ryzen 5 2600 done (0.29 ms per tick for
+  300 ships, against a 5 ms budget).
 - 2026-12-02: pushed to GitHub; Windows and Linux agree on every hash.
 - License file: still your call, no change. Default remains GPL-3.0 for
   code when you confirm.
