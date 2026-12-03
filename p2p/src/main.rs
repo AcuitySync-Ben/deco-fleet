@@ -67,6 +67,12 @@ fn main() {
     // request lasts as long as the thread that made it.
     keep_awake();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Which build this is, so two people can check they run the same one.
+    // The automated build stamps in its commit; a local build says "local".
+    let build = option_env!("GITHUB_SHA").map(|s| &s[..s.len().min(7)]).unwrap_or("local");
+    if matches!(args.first().map(String::as_str), Some("host" | "join" | "local")) {
+        println!("deco-fleet network test, build {build}");
+    }
     let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
     let result: Result<(), AnyError> = runtime.block_on(async {
         match args.first().map(String::as_str) {

@@ -19,6 +19,10 @@ The programs keep the computer awake while a match runs. Do not close a
 laptop lid mid-match: a computer that sleeps is dropped from the match
 and replaced by the computer.
 
+The first line each program prints is its build, for example
+"build 3b4fb82". Every computer in a match should show the same build.
+If they differ, download the zip again on the older one.
+
 At the end each computer prints a line starting with RESULT. The part
 after "final=" must be the same on every computer. Send Ben the whole
 RESULT line.
