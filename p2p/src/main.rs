@@ -182,6 +182,13 @@ struct Known {
     external: Vec<Multiaddr>,
     peer_addrs: HashMap<PeerId, HashSet<Multiaddr>>,
     connected: HashMap<PeerId, bool>, // value: relayed
+    /// Worst round trip to any peer since the last progress line,
+    /// microseconds (as are the three below).
+    ping_recent: u64,
+    /// Worst and sum/count over the whole match.
+    ping_worst: u64,
+    ping_sum: u64,
+    ping_count: u64,
 }
 
 impl Known {
@@ -211,6 +218,12 @@ impl Known {
                 if verbose {
                     println!("note: connection attempt failed: {e}");
                 }
+            }
+            NetEvent::Ping(us) => {
+                self.ping_recent = self.ping_recent.max(us);
+                self.ping_worst = self.ping_worst.max(us);
+                self.ping_sum += us;
+                self.ping_count += 1;
             }
             NetEvent::Note(n) => println!("note: {n}"),
         }
@@ -528,6 +541,8 @@ struct Outcome {
     record_file: String,
     /// Other machines whose final state matched this one's.
     confirmed_by: u32,
+    ping_mean_ms: String,
+    ping_worst_ms: String,
     /// Other machines in the match at the start.
     others: usize,
     woke_up: u32,
@@ -570,6 +585,7 @@ async fn play(
     let mut orders = Vec::new();
     let mut last_ai_tick = u32::MAX;
     let mut last_report = 0u64;
+    let mut last_waited = 0u64;
     let mut done_at: Option<u64> = None;
     let mut interval = tokio::time::interval(Duration::from_millis(10));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -620,10 +636,13 @@ async fn play(
         if now >= last_report + 5000 && *peer.status() == Status::Running {
             last_report = now;
             let tick = peer.world().tick;
+            let waited = peer.stats.stalled_frames * 10;
             println!(
-                "  {:>4} s of {total_s} s | order delay {} ms | hub: player {} | seats on AI after a drop: {}",
+                "  {:>4} s of {total_s} s | order delay {} ms | ping (worst in last 5 s) {} | waited {} ms | hub: player {} | AI seats: {}",
                 tick / sim::TICKS_PER_SECOND,
                 peer.delay_ticks() * 50,
+                ms_text(std::mem::take(&mut known.ping_recent)),
+                waited - std::mem::replace(&mut last_waited, waited),
                 peer.hub(),
                 peer.stats.drops,
             );
@@ -654,11 +673,26 @@ async fn play(
         drops: peer.stats.drops,
         relayed_peers: known.connected.values().filter(|r| **r).count(),
         confirmed_by: peer.stats.confirmed_by,
+        ping_mean_ms: ms_number(known.ping_sum / known.ping_count.max(1)),
+        ping_worst_ms: ms_number(known.ping_worst),
         others: humans.len() - 1,
         woke_up: peer.stats.wakeups,
         summary,
         record_file,
     })
+}
+
+/// Microseconds as milliseconds with one decimal, e.g. "12.3".
+fn ms_number(us: u64) -> String {
+    format!("{}.{}", us / 1000, us % 1000 / 100)
+}
+
+fn ms_text(us: u64) -> String {
+    if us == 0 {
+        "n/a".to_string()
+    } else {
+        format!("{} ms", ms_number(us))
+    }
 }
 
 fn finish(o: Outcome) -> Result<(), AnyError> {
@@ -670,7 +704,7 @@ fn finish(o: Outcome) -> Result<(), AnyError> {
     };
     // One machine-readable line; `local` and CI parse it.
     println!(
-        "RESULT player={} status={status} ticks={} final={} chain={} mean_delay_ms={} peak_delay_ms={} waited_ms={} hub={} hub_changes={} ai_takeovers={} relayed_peers={} confirmed_by={}",
+        "RESULT player={} status={status} ticks={} final={} chain={} mean_delay_ms={} peak_delay_ms={} waited_ms={} hub={} hub_changes={} ai_takeovers={} relayed_peers={} confirmed_by={} ping_mean_ms={} ping_worst_ms={}",
         o.me,
         o.summary.ticks,
         hex(&o.summary.final_hash),
@@ -683,6 +717,8 @@ fn finish(o: Outcome) -> Result<(), AnyError> {
         o.drops,
         o.relayed_peers,
         o.confirmed_by,
+        o.ping_mean_ms,
+        o.ping_worst_ms,
     );
     println!("match record saved as {}", o.record_file);
     match o.status {

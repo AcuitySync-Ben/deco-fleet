@@ -46,6 +46,8 @@ pub enum NetEvent {
     /// Addresses a peer says it listens on.
     PeerAddrs(PeerId, Vec<Multiaddr>),
     DialFailed(String),
+    /// Round-trip time to a peer in microseconds, measured once a second.
+    Ping(u64),
     Note(String),
 }
 
@@ -89,7 +91,7 @@ pub fn spawn(port: u16, relay_server: bool) -> Result<Node, Box<dyn Error + Send
                     "/deco-fleet/0".to_string(),
                     key.public(),
                 )),
-                ping: ping::Behaviour::new(ping::Config::new().with_interval(Duration::from_secs(5))),
+                ping: ping::Behaviour::new(ping::Config::new().with_interval(Duration::from_secs(1))),
                 dcutr: dcutr::Behaviour::new(id),
                 upnp: upnp::tokio::Behaviour::default(),
                 stream: stream::Behaviour::new(),
@@ -170,6 +172,9 @@ pub fn spawn(port: u16, relay_server: bool) -> Result<Node, Box<dyn Error + Send
                             // candidate for hole punching.
                             swarm.add_external_address(info.observed_addr.clone());
                             Some(NetEvent::PeerAddrs(peer_id, info.listen_addrs))
+                        }
+                        SwarmEvent::Behaviour(BehaviourEvent::Ping(ping::Event { result: Ok(rtt), .. })) => {
+                            Some(NetEvent::Ping(rtt.as_micros() as u64))
                         }
                         SwarmEvent::Behaviour(BehaviourEvent::Upnp(upnp::Event::NewExternalAddr {
                             external_addr,

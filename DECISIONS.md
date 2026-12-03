@@ -4,6 +4,27 @@ Dated log of engineering decisions and placeholder numbers. Newest first.
 Fable decides these alone (see DESIGN.md, "Working rules for Fable").
 Anything a player would notice goes to BEN-QUEUE.md instead.
 
+## 2026-12-03 — Second two-computer test: in sync, with stalls
+
+**Result** (build 36c08bc, desktop host, laptop joiner, home network):
+both machines finished with the same final hash and confirmed each other.
+No drop, no desync. First full pass between two real computers.
+
+**But** both waited about 19.5 s in total, in bursts near 63 s, 124 to
+131 s and 234 to 255 s. The host's order delay climbed to 250 to 300 ms
+and stayed there for about two minutes; the laptop's stayed near 100 ms.
+So the laptop was waiting on the host's inputs: the slow direction was
+toward the laptop. Cause not established. Best guess: the laptop's Wi-Fi
+(power saving holds incoming packets at the access point; background
+scans stall the radio). The protocol did what it should, trading delay
+for staying in sync.
+
+**Change:** `deco-net` now measures round-trip time to each peer once a
+second (libp2p ping) and prints the worst of the last 5 s and the time
+spent waiting in that interval on every progress line, plus mean and
+worst ping in the RESULT line. The next log will show whether stalls line
+up with ping spikes.
+
 ## 2026-12-03 — First two-computer test, and the sleep fix
 
 **Ben's test** (desktop host, laptop joiner, home network, part-two
