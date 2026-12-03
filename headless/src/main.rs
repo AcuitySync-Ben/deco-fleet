@@ -146,6 +146,7 @@ fn cmd_replay(args: &[String]) -> Result<(), String> {
 fn cmd_gen(args: &[String]) -> Result<(), String> {
     let mut tuning = Tuning::standard();
     tuning.map_half = num(args, "--map", tuning.map_half)?;
+    tuning.map_half_z = tuning.map_half_z.min(tuning.map_half / 2);
     let config = MatchConfig {
         seed: num(args, "--seed", 1u64)?,
         players: num(args, "--players", 2u8)?,
@@ -227,6 +228,7 @@ fn fuzz_config(seed_base: u64, index: u32) -> (MatchConfig, bool) {
     let mut tuning = Tuning::standard();
     // Small maps so fleets meet, shoot and collide within a short match.
     tuning.map_half = 600 + rng.below(1900) as i32;
+    tuning.map_half_z = 150 + rng.below(450) as i32;
     tuning.ai_period = 10 + rng.below(40) as u16;
     let all = (1u32 << players) - 1;
     // Four variants: who runs the seats, and whether junk orders fly.

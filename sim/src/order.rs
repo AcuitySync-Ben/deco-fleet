@@ -1,11 +1,11 @@
 //! Admiral orders: the only input the simulation ever takes.
 
-use crate::fx::Vec2;
+use crate::fx::Vec3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrderKind {
     /// Sail to a point and stop there.
-    Move(Vec2),
+    Move(Vec3),
     /// Close with an enemy ship and concentrate fire on it.
     Attack(u16),
     /// Cut thrust and hold position (still fires at enemies in range).

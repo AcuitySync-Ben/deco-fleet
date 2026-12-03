@@ -1,16 +1,17 @@
 //! Match records: a config plus the list of orders, nothing else. Replaying
 //! a record reproduces the whole match.
 //!
-//! Phase 0 container format `DFR` version 0: little-endian binary, not yet
+//! Phase 0 container format `DFR` version 1 (version 0 was the flat,
+//! two-dimensional test bed): little-endian binary, not yet
 //! signed and not frozen (formats freeze at the end of Phase 2).
 
 use crate::config::*;
-use crate::fx::{Fx, Vec2};
+use crate::fx::{Fx, Vec3};
 use crate::order::{Order, OrderKind, TimedOrder};
 use crate::world::{Outcome, StateHash, World};
 
 pub const MAGIC: [u8; 4] = *b"DFR\0";
-pub const FORMAT_VERSION: u16 = 0;
+pub const FORMAT_VERSION: u16 = 1;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Record {
@@ -168,6 +169,7 @@ pub fn put_config(b: &mut Vec<u8>, c: &MatchConfig) {
     b.extend_from_slice(&c.max_ticks.to_le_bytes());
     b.extend_from_slice(&c.ai_mask.to_le_bytes());
     b.extend_from_slice(&c.tuning.map_half.to_le_bytes());
+    b.extend_from_slice(&c.tuning.map_half_z.to_le_bytes());
     b.extend_from_slice(&c.tuning.ai_period.to_le_bytes());
     for s in c.tuning.classes.iter() {
         b.extend_from_slice(&s.radius.0.to_le_bytes());
@@ -181,6 +183,7 @@ pub fn put_config(b: &mut Vec<u8>, c: &MatchConfig) {
         b.extend_from_slice(&s.proj_speed.0.to_le_bytes());
         b.extend_from_slice(&s.proj_ttl.to_le_bytes());
         b.extend_from_slice(&s.spread.to_le_bytes());
+        b.extend_from_slice(&s.arc_cos.0.to_le_bytes());
     }
 }
 
@@ -193,6 +196,7 @@ pub fn put_order(b: &mut Vec<u8>, o: &Order) {
             b.push(0);
             b.extend_from_slice(&p.x.0.to_le_bytes());
             b.extend_from_slice(&p.y.0.to_le_bytes());
+            b.extend_from_slice(&p.z.0.to_le_bytes());
         }
         OrderKind::Attack(target) => {
             b.push(1);
@@ -211,6 +215,7 @@ pub fn read_config(r: &mut Reader) -> Result<MatchConfig, &'static str> {
     let max_ticks = r.u32()?;
     let ai_mask = r.u32()?;
     let map_half = r.i32()?;
+    let map_half_z = r.i32()?;
     let ai_period = r.u16()?;
     let mut class = || -> Result<ClassStats, &'static str> {
         Ok(ClassStats {
@@ -225,6 +230,7 @@ pub fn read_config(r: &mut Reader) -> Result<MatchConfig, &'static str> {
             proj_speed: Fx(r.i64()?),
             proj_ttl: r.u16()?,
             spread: r.u16()?,
+            arc_cos: Fx(r.i64()?),
         })
     };
     let classes = [class()?, class()?];
@@ -234,7 +240,7 @@ pub fn read_config(r: &mut Reader) -> Result<MatchConfig, &'static str> {
         ships_per_player,
         max_ticks,
         ai_mask,
-        tuning: Tuning { map_half, ai_period, classes },
+        tuning: Tuning { map_half, map_half_z, ai_period, classes },
     };
     config.validate()?;
     Ok(config)
@@ -245,7 +251,7 @@ pub fn read_order(r: &mut Reader) -> Result<Order, &'static str> {
     let player = r.u8()?;
     let ship = r.u16()?;
     let kind = match r.u8()? {
-        0 => OrderKind::Move(Vec2::new(Fx(r.i64()?), Fx(r.i64()?))),
+        0 => OrderKind::Move(Vec3::new(Fx(r.i64()?), Fx(r.i64()?), Fx(r.i64()?))),
         1 => OrderKind::Attack(r.u16()?),
         2 => OrderKind::Hold,
         3 => OrderKind::Takeover,

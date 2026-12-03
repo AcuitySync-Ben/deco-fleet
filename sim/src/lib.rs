@@ -20,7 +20,7 @@ pub mod world;
 
 pub use ai::Admiral;
 pub use config::{ClassStats, MatchConfig, Tuning, HASH_INTERVAL, SIM_VERSION, TICKS_PER_SECOND};
-pub use fx::{Fx, Vec2};
+pub use fx::{Fx, Vec3};
 pub use order::{Order, OrderKind, TimedOrder};
 pub use record::{hex, Record, Runner, Summary};
 pub use world::{Outcome, StateHash, World};

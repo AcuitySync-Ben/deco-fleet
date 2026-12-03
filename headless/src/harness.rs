@@ -3,7 +3,7 @@
 //! record.
 
 use sim::rng::{stream, Pcg32};
-use sim::{Admiral, Fx, MatchConfig, Order, OrderKind, Record, Runner, Summary, TimedOrder, Vec2};
+use sim::{Admiral, Fx, MatchConfig, Order, OrderKind, Record, Runner, Summary, TimedOrder, Vec3};
 
 /// Play a match live. Players not covered by `config.ai_mask` get an
 /// external AI admiral whose orders are recorded. With `chaos`, random
@@ -44,7 +44,9 @@ fn junk_order(rng: &mut Pcg32, c: &MatchConfig) -> Order {
             let span = 3 * half;
             let x = rng.below(span) as i32 - (span / 2) as i32;
             let y = rng.below(span) as i32 - (span / 2) as i32;
-            OrderKind::Move(Vec2::new(Fx::from_int(x), Fx::from_int(y)))
+            let span_z = 3 * c.tuning.map_half_z as u32;
+            let z = rng.below(span_z) as i32 - (span_z / 2) as i32;
+            OrderKind::Move(Vec3::new(Fx::from_int(x), Fx::from_int(y), Fx::from_int(z)))
         }
         1 => OrderKind::Attack(rng.below(ships + 4) as u16),
         _ => OrderKind::Hold,

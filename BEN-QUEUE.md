@@ -2,6 +2,30 @@
 
 Open items for Ben, newest first. Each has a proposed default.
 
+## 2026-12-03 — after the move to 3D
+
+1. **Push this round** (Fable still cannot). Then the download on the
+   Releases page is rebuilt with the 3D core. Old and new builds refuse
+   to play each other, so everyone testing needs the same download.
+
+2. **Write the reason ships have a top speed.** Yours: it is lore.
+   Placeholder in DESIGN.md: `[[BEN: in-world reason ships have a top
+   speed]]`.
+
+3. **Roll.** Hulls currently stay keel-down: they turn and pitch but do
+   not roll. Default: add roll, with separate upper and lower firing
+   arcs, when the real ship rules are written in Phase 1.
+
+4. **How tall is a battle?** Placeholder: 8,000 wide, 2,000 tall, so
+   height matters but fleets still meet. Default: keep until there is a
+   view to judge it in.
+
+5. **3D orders are the hard design problem now.** Telling a ship where to
+   go in three dimensions from a flat screen is the part this genre gets
+   wrong most often. It is a Phase 1 job (camera and order interface) and
+   it is yours to judge by feel. Default: I prototype two or three order
+   schemes in the gray-box view and you pick.
+
 ## 2026-12-02 — after Phase 0, part two
 
 1. **Run the two-computer test.** (Blocked on you; this is the point of

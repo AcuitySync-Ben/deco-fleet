@@ -106,28 +106,32 @@ impl SubAssign for Fx {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
-pub struct Vec2 {
+pub struct Vec3 {
     pub x: Fx,
     pub y: Fx,
+    /// Up.
+    pub z: Fx,
 }
 
-impl Vec2 {
-    pub const ZERO: Vec2 = Vec2 { x: Fx::ZERO, y: Fx::ZERO };
+impl Vec3 {
+    pub const ZERO: Vec3 = Vec3 { x: Fx::ZERO, y: Fx::ZERO, z: Fx::ZERO };
 
     #[inline]
-    pub const fn new(x: Fx, y: Fx) -> Vec2 {
-        Vec2 { x, y }
+    pub const fn new(x: Fx, y: Fx, z: Fx) -> Vec3 {
+        Vec3 { x, y, z }
     }
 
     #[inline]
-    pub fn scale(self, k: Fx) -> Vec2 {
-        Vec2::new(self.x * k, self.y * k)
+    pub fn scale(self, k: Fx) -> Vec3 {
+        Vec3::new(self.x * k, self.y * k, self.z * k)
     }
 
     /// Dot product of the raw values (scale 2^32). Exact, no overflow.
     #[inline]
-    pub fn dot_raw(self, o: Vec2) -> i128 {
-        self.x.0 as i128 * o.x.0 as i128 + self.y.0 as i128 * o.y.0 as i128
+    pub fn dot_raw(self, o: Vec3) -> i128 {
+        self.x.0 as i128 * o.x.0 as i128
+            + self.y.0 as i128 * o.y.0 as i128
+            + self.z.0 as i128 * o.z.0 as i128
     }
 
     /// Squared length of the raw values (scale 2^32). Exact, no overflow.
@@ -141,31 +145,38 @@ impl Vec2 {
     pub fn len(self) -> Fx {
         Fx((self.len2_raw() as u128).isqrt() as i64)
     }
+
+    /// Length of the horizontal part, rounded down.
+    #[inline]
+    pub fn len_xy(self) -> Fx {
+        let h = self.x.0 as i128 * self.x.0 as i128 + self.y.0 as i128 * self.y.0 as i128;
+        Fx((h as u128).isqrt() as i64)
+    }
 }
 
-impl Add for Vec2 {
-    type Output = Vec2;
+impl Add for Vec3 {
+    type Output = Vec3;
     #[inline]
-    fn add(self, o: Vec2) -> Vec2 {
-        Vec2::new(self.x + o.x, self.y + o.y)
+    fn add(self, o: Vec3) -> Vec3 {
+        Vec3::new(self.x + o.x, self.y + o.y, self.z + o.z)
     }
 }
-impl Sub for Vec2 {
-    type Output = Vec2;
+impl Sub for Vec3 {
+    type Output = Vec3;
     #[inline]
-    fn sub(self, o: Vec2) -> Vec2 {
-        Vec2::new(self.x - o.x, self.y - o.y)
+    fn sub(self, o: Vec3) -> Vec3 {
+        Vec3::new(self.x - o.x, self.y - o.y, self.z - o.z)
     }
 }
-impl AddAssign for Vec2 {
+impl AddAssign for Vec3 {
     #[inline]
-    fn add_assign(&mut self, o: Vec2) {
+    fn add_assign(&mut self, o: Vec3) {
         *self = *self + o;
     }
 }
-impl SubAssign for Vec2 {
+impl SubAssign for Vec3 {
     #[inline]
-    fn sub_assign(&mut self, o: Vec2) {
+    fn sub_assign(&mut self, o: Vec3) {
         *self = *self - o;
     }
 }
@@ -189,8 +200,9 @@ mod tests {
         assert_eq!((a / Fx::ZERO).0, 0);
         assert_eq!(Fx::from_int(-7).floor_int(), -7);
         assert_eq!(Fx(-1).floor_int(), -1);
-        let v = Vec2::new(Fx::from_int(3), Fx::from_int(4));
-        assert_eq!(v.len(), Fx::from_int(5));
+        let v = Vec3::new(Fx::from_int(2), Fx::from_int(3), Fx::from_int(6));
+        assert_eq!(v.len(), Fx::from_int(7));
+        assert_eq!(Vec3::new(Fx::from_int(3), Fx::from_int(4), Fx::from_int(9)).len_xy(), Fx::from_int(5));
     }
 
     #[test]

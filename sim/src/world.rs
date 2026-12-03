@@ -1,19 +1,25 @@
 //! The simulation state and the tick function.
 //!
+//! Space is three-dimensional: positions, velocities, facing, gunnery and
+//! collision all use x, y and z (z is up). Hulls keep their keels level
+//! (no roll) for now. The broad-phase grid sorts ships into vertical
+//! columns by x and y only, because fleets spread far wider than tall;
+//! the exact tests that follow are fully 3D.
+//!
 //! Rules for everything in this file: integers and `Fx` only; iterate in
 //! index order only; never read a clock, the environment or a hash map.
 
 use crate::ai::Admiral;
 use crate::config::*;
-use crate::fx::{sq_raw, Fx, Vec2};
+use crate::fx::{sq_raw, Fx, Vec3};
 use crate::order::{Order, OrderKind};
 use crate::rng::{stream, Pcg32};
-use crate::trig::{self, Angle, QUARTER_TURN};
+use crate::trig::{self, Angle, PITCH_LIMIT};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShipOrder {
     Hold,
-    Move(Vec2),
+    Move(Vec3),
     Attack(u16),
 }
 
@@ -24,9 +30,12 @@ pub struct Ship {
     pub team: u8,
     pub class: u8,
     pub alive: bool,
-    pub pos: Vec2,
-    pub vel: Vec2,
-    pub heading: Angle,
+    pub pos: Vec3,
+    pub vel: Vec3,
+    /// Facing about the vertical axis.
+    pub yaw: Angle,
+    /// Bow up (positive) or down, within `PITCH_LIMIT`.
+    pub pitch: i16,
     pub hp: i32,
     pub cooldown: u16,
     pub order: ShipOrder,
@@ -34,8 +43,8 @@ pub struct Ship {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Projectile {
-    pub pos: Vec2,
-    pub vel: Vec2,
+    pub pos: Vec3,
+    pub vel: Vec3,
     pub team: u8,
     pub damage: i32,
     pub ttl: u16,
@@ -130,13 +139,18 @@ impl World {
                 let (col, row) = (k / rows, k % rows);
                 let jx = rng.below(21) as i32 - 10;
                 let jy = rng.below(21) as i32 - 10;
+                // Fleets start spread through the middle half of the
+                // battle space's height.
+                let hz = cfg.tuning.map_half_z;
+                let z = rng.below(hz as u32 + 1) as i32 - hz / 2;
                 let depth = half * 5 / 8 + col * spacing + jx;
                 let x = if team == 0 { -depth } else { depth };
                 let y = (2 * row - (rows - 1)) * spacing / 2 + jy;
                 let lim = Fx::from_int(half);
-                let pos = Vec2::new(
+                let pos = Vec3::new(
                     Fx::from_int(x).clamp(-lim, lim),
                     Fx::from_int(y).clamp(-lim, lim),
+                    Fx::from_int(z),
                 );
                 let id = self.ships.len() as u16;
                 self.ships.push(Ship {
@@ -146,8 +160,9 @@ impl World {
                     class,
                     alive: true,
                     pos,
-                    vel: Vec2::ZERO,
-                    heading: if team == 0 { 0 } else { trig::HALF_TURN },
+                    vel: Vec3::ZERO,
+                    yaw: if team == 0 { 0 } else { trig::HALF_TURN },
+                    pitch: 0,
                     hp: st.hp,
                     // Stagger first shots so fleets don't fire as one.
                     cooldown: rng.below(st.cooldown as u32) as u16,
@@ -191,7 +206,8 @@ impl World {
             OrderKind::Takeover => false,
             OrderKind::Move(p) => {
                 let lim = Fx::from_int(self.cfg.tuning.map_half);
-                p.x >= -lim && p.x <= lim && p.y >= -lim && p.y <= lim
+                let lim_z = Fx::from_int(self.cfg.tuning.map_half_z);
+                p.x.abs() <= lim && p.y.abs() <= lim && p.z.abs() <= lim_z
             }
             OrderKind::Attack(t) => match self.ships.get(t as usize) {
                 Some(target) => target.alive && target.team != ship.team,
@@ -260,6 +276,7 @@ impl World {
 
     fn move_ships(&mut self) {
         let lim = Fx::from_int(self.cfg.tuning.map_half);
+        let lim_z = Fx::from_int(self.cfg.tuning.map_half_z);
         for i in 0..self.ships.len() {
             if !self.ships[i].alive {
                 continue;
@@ -286,14 +303,18 @@ impl World {
                 if arrived && matches!(ship.order, ShipOrder::Move(_)) {
                     ship.order = ShipOrder::Hold;
                 } else {
-                    let want = trig::atan2(to.y, to.x);
-                    let diff = want.wrapping_sub(ship.heading) as i16;
+                    // Swing the bow toward the destination, in bearing and
+                    // in elevation, each at most the turn rate per tick.
                     let rate = st.turn_rate as i16;
-                    let turn = diff.clamp(-rate, rate);
-                    ship.heading = ship.heading.wrapping_add(turn as u16);
-                    // Thrust only when roughly pointed the right way.
-                    if !arrived && diff.unsigned_abs() < QUARTER_TURN {
-                        ship.vel += trig::dir(ship.heading).scale(st.thrust);
+                    let yaw_off = trig::atan2(to.y, to.x).wrapping_sub(ship.yaw) as i16;
+                    ship.yaw = ship.yaw.wrapping_add(yaw_off.clamp(-rate, rate) as u16);
+                    let want_pitch = trig::pitch_of(to).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+                    ship.pitch += (want_pitch - ship.pitch).clamp(-rate, rate);
+                    // Thrust only when the bow is within a quarter turn of
+                    // the destination. Thrust is always along the bow.
+                    let bow = trig::forward(ship.yaw, ship.pitch);
+                    if !arrived && bow.dot_raw(to) > 0 {
+                        ship.vel += bow.scale(st.thrust);
                     }
                 }
             }
@@ -308,6 +329,10 @@ impl World {
                 ship.pos.y = ship.pos.y.clamp(-lim, lim);
                 ship.vel.y = Fx::ZERO;
             }
+            if ship.pos.z < -lim_z || ship.pos.z > lim_z {
+                ship.pos.z = ship.pos.z.clamp(-lim_z, lim_z);
+                ship.vel.z = Fx::ZERO;
+            }
         }
     }
 
@@ -319,7 +344,7 @@ impl World {
     }
 
     #[inline]
-    fn cell_of(&self, p: Vec2) -> (i32, i32) {
+    fn cell_of(&self, p: Vec3) -> (i32, i32) {
         (self.cell_coord(p.x), self.cell_coord(p.y))
     }
 
@@ -402,9 +427,9 @@ impl World {
         let dist = delta.len();
         // Exactly coincident hulls separate along +x.
         let n = if dist.0 == 0 {
-            Vec2::new(Fx::ONE, Fx::ZERO)
+            Vec3::new(Fx::ONE, Fx::ZERO, Fx::ZERO)
         } else {
-            Vec2::new(delta.x / dist, delta.y / dist)
+            Vec3::new(delta.x / dist, delta.y / dist, delta.z / dist)
         };
         let push = n.scale(Fx((rsum - dist).0 / 2));
         let rel = b.vel - a.vel;
@@ -433,18 +458,21 @@ impl World {
                 continue;
             }
             let st = *self.stats(self.ships[i].class);
-            let Some(t) = self.pick_target(i, st.weapon_range) else {
+            let Some(t) = self.pick_target(i, &st) else {
                 continue;
             };
             let me = &self.ships[i];
             let to = self.ships[t].pos - me.pos;
-            let aim = trig::atan2(to.y, to.x);
-            let err = self.weapons_rng.below(2 * st.spread as u32 + 1) as i32
-                - st.spread as i32;
-            let angle = aim.wrapping_add(err as u16);
+            // Aim straight at the target, off by a random error in bearing
+            // and in elevation.
+            let span = 2 * st.spread as u32 + 1;
+            let off_bearing = self.weapons_rng.below(span) as i32 - st.spread as i32;
+            let off_elevation = self.weapons_rng.below(span) as i32 - st.spread as i32;
+            let bearing = trig::atan2(to.y, to.x).wrapping_add(off_bearing as u16);
+            let elevation = trig::pitch_of(to).wrapping_add(off_elevation as i16);
             self.projectiles.push(Projectile {
                 pos: me.pos,
-                vel: trig::dir(angle).scale(st.proj_speed),
+                vel: trig::forward(bearing, elevation).scale(st.proj_speed),
                 team: me.team,
                 damage: st.damage,
                 ttl: st.proj_ttl,
@@ -454,14 +482,26 @@ impl World {
         }
     }
 
-    /// The ordered target if it is in range, otherwise the nearest living
-    /// enemy in range (lowest id wins ties).
-    fn pick_target(&self, i: usize, range: Fx) -> Option<usize> {
+    /// The ordered target if this ship's guns bear on it, otherwise the
+    /// nearest living enemy they bear on (lowest id wins ties). Guns bear
+    /// on a target that is in range and inside the firing arc.
+    fn pick_target(&self, i: usize, st: &ClassStats) -> Option<usize> {
         let me = &self.ships[i];
-        let r2 = sq_raw(range);
+        let r2 = sq_raw(st.weapon_range);
+        let bow = trig::forward(me.yaw, me.pitch);
+        let bears = |other: &Ship| -> Option<i128> {
+            let to = other.pos - me.pos;
+            let d2 = to.len2_raw();
+            if d2 > r2 {
+                return None;
+            }
+            // cos(angle off the bow) >= arc_cos, without dividing.
+            let in_arc = bow.dot_raw(to) >= st.arc_cos.0 as i128 * to.len().0 as i128;
+            in_arc.then_some(d2)
+        };
         if let ShipOrder::Attack(t) = me.order {
             let target = &self.ships[t as usize];
-            if target.alive && (target.pos - me.pos).len2_raw() <= r2 {
+            if target.alive && bears(target).is_some() {
                 return Some(t as usize);
             }
         }
@@ -470,9 +510,10 @@ impl World {
             if !other.alive || other.team == me.team {
                 continue;
             }
-            let d2 = (other.pos - me.pos).len2_raw();
-            if d2 <= r2 && best.is_none_or(|(b, _)| d2 < b) {
-                best = Some((d2, j));
+            if let Some(d2) = bears(other) {
+                if best.is_none_or(|(b, _)| d2 < b) {
+                    best = Some((d2, j));
+                }
             }
         }
         best.map(|(_, j)| j)
@@ -482,6 +523,7 @@ impl World {
     /// it is now, tested against enemy hull spheres.
     fn move_projectiles(&mut self) {
         let lim = Fx::from_int(self.cfg.tuning.map_half);
+        let lim_z = Fx::from_int(self.cfg.tuning.map_half_z);
         let mut shots = core::mem::take(&mut self.projectiles);
         shots.retain_mut(|p| {
             if let Some(victim) = self.first_hit(p) {
@@ -496,7 +538,7 @@ impl World {
             }
             p.pos += p.vel;
             p.ttl -= 1;
-            p.ttl > 0 && p.pos.x.abs() <= lim && p.pos.y.abs() <= lim
+            p.ttl > 0 && p.pos.x.abs() <= lim && p.pos.y.abs() <= lim && p.pos.z.abs() <= lim_z
         });
         self.projectiles = shots;
     }
@@ -589,7 +631,8 @@ impl World {
             b.extend_from_slice(&[s.owner, s.team, s.class, s.alive as u8]);
             put_vec(&mut b, s.pos);
             put_vec(&mut b, s.vel);
-            put(&mut b, &s.heading.to_le_bytes());
+            put(&mut b, &s.yaw.to_le_bytes());
+            put(&mut b, &s.pitch.to_le_bytes());
             put(&mut b, &s.hp.to_le_bytes());
             put(&mut b, &s.cooldown.to_le_bytes());
             match s.order {
@@ -624,7 +667,8 @@ fn put(b: &mut Vec<u8>, bytes: &[u8]) {
 }
 
 #[inline]
-fn put_vec(b: &mut Vec<u8>, v: Vec2) {
+fn put_vec(b: &mut Vec<u8>, v: Vec3) {
     b.extend_from_slice(&v.x.0.to_le_bytes());
     b.extend_from_slice(&v.y.0.to_le_bytes());
+    b.extend_from_slice(&v.z.0.to_le_bytes());
 }

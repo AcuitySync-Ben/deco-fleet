@@ -70,7 +70,7 @@ Players fight fleet battles of 2 to 8 players over P2P. Between battles they bui
 - Standard battles are 8v8, with larger event battles (see Scale). Each player commands a flagship and up to 8 escorts.
 - Map structure is borrowed from Fractured Space's Conquest mode, which split space into two flank sectors, a central sector and a home sector per team, with mining stations that unlocked team power boosts ([PC Gamer](https://www.pcgamer.com/fractured-space-review/)). Ours: flank sectors hold stations that pay out in-match upgrades; the central sector holds a periodic high-value objective; each home sector holds an anchor station.
 - Win: destroy the enemy anchor, or hold more stations when time runs out. Target match length 25 to 40 minutes.
-- Movement happens on a battle plane with three altitude bands. No free 3D flight: it reads better at a glance and keeps the orders simple.
+- Movement is fully three-dimensional (Ben, Dec 3 2026): ships manoeuvre, face and fire in x, y and z, so position and facing are live skill, not only fleet build. Flight is weighted, not Newtonian: heavy hulls with inertia and a top speed, so a battle reads as a naval engagement. [[BEN: in-world reason ships have a top speed]]
 - Control is by admiral orders: move, formation, focus fire, hold, withdraw. Open question for Ben: whether the flagship can also be steered directly, for Fractured Space's third-person feel.
 - No fog of war; every ship is visible to both sides. In a lockstep game every client holds the full state, so hidden information can't be protected anyway (see Failure modes). Tactics come from position, timing and commitment, as in a line-of-battle naval fight.
 - A player who drops is replaced by an AI admiral, and the match still counts.

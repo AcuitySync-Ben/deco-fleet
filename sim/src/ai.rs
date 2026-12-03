@@ -5,7 +5,7 @@
 //! the same orders on every machine. It can sit inside the simulation (an
 //! AI seat, `MatchConfig::ai_mask`) or outside it, feeding a recorder.
 
-use crate::fx::{Fx, Vec2};
+use crate::fx::{Fx, Vec3};
 use crate::order::{Order, OrderKind};
 use crate::rng::{stream, Pcg32};
 use crate::world::World;
@@ -75,7 +75,9 @@ impl Admiral {
                 let span = 2 * half as u32 + 1;
                 let x = self.rng.below(span) as i32 - half;
                 let y = self.rng.below(span) as i32 - half;
-                OrderKind::Move(Vec2::new(Fx::from_int(x), Fx::from_int(y)))
+                let half_z = w.cfg.tuning.map_half_z;
+                let z = self.rng.below(2 * half_z as u32 + 1) as i32 - half_z;
+                OrderKind::Move(Vec3::new(Fx::from_int(x), Fx::from_int(y), Fx::from_int(z)))
             } else {
                 OrderKind::Hold
             };

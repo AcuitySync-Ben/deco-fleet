@@ -4,6 +4,60 @@ Dated log of engineering decisions and placeholder numbers. Newest first.
 Fable decides these alone (see DESIGN.md, "Working rules for Fable").
 Anything a player would notice goes to BEN-QUEUE.md instead.
 
+## 2026-12-03 — The battle space is three-dimensional
+
+**Ben's decision** (a rule a player would notice, so his to make): full 3D
+battles, weighted flight (inertia and a top speed, not Newtonian). The
+aim is live skill in position and facing, not only who built the bigger
+fleet. This replaces the design guide's "battle plane with three altitude
+bands"; DESIGN.md and the source doc are updated. The in-world reason for
+a top speed is Ben's to write (placeholder left in DESIGN.md).
+
+**Part two result.** Pushed by Ben on 2026-12-03. Actions run 47127235982:
+both suites, "Windows == Linux" and the release job green. On Ben's
+Ryzen 5 2600 (2D core): 300 ships with 3,106 projectiles, mean 0.29 ms
+per tick, worst 0.74 ms, against the 5 ms budget; local 4-copy match in
+sync with the same final hash as the Linux run.
+
+**What changed in the core.** `Vec2` is gone; everything is `Vec3` (z is
+up). Facing is yaw (free) plus pitch (limited to about 80 degrees so yaw
+stays defined). Ships steer the bow toward a destination in bearing and
+elevation, each at most the turn rate per tick, and thrust along the bow.
+Hull collision and the swept projectile test are the same maths with a
+third coordinate. Gunnery aims in bearing and elevation with independent
+random error in each.
+
+**Firing arcs** (new, minimal): a class fires only at targets within an
+angle of its bow (`arc_cos`). Flagships cannot fire into the 60 degrees
+dead astern; escorts fire into the forward half only. Placeholder
+numbers. This is what makes facing matter.
+
+**No roll yet.** Hulls keep their keels level. Roll, and with it distinct
+upper and lower arcs, belongs with the real ship rules in Phase 1.
+
+**Battle space.** A box: the standard map is 8,000 by 8,000 wide and
+2,000 tall (`map_half_z` 1000, placeholder). Fleets start spread through
+the middle half of the height.
+
+**Broad phase stays 2D on purpose.** The grid sorts ships into vertical
+columns by x and y; exact tests are 3D. Fleets spread far wider than
+tall, so columns stay sparse, and a true 3D grid for the largest map
+would be millions of cells rebuilt twice a tick. Revisit if battle
+spaces get tall.
+
+**Versions.** Ruleset 1, record format 1, network protocol 1. Old records
+and old builds are refused, not misread. All four records and both golden
+files regenerated; the unoptimised build and two fuzz runs agree with
+them. Cross-platform proof for the 3D core comes from the next CI run.
+
+**Cost** (cloud VM, same machine as before): 300 ships with 3,100
+projectiles went from 0.22 to 0.28 ms per tick; 1,000 ships with 3,400
+projectiles from 0.69 to 1.6 ms (the arc test takes a square root per
+candidate target; not optimised).
+
+**Not affected:** the lockstep protocol, link layer and transport. They
+carry orders and never look inside them.
+
 ## 2026-12-02 — Phase 0, part two: lockstep networking
 
 **Part one result.** Pushed by Ben on 2026-12-02. GitHub Actions run

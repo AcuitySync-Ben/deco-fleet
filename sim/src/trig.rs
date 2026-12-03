@@ -4,7 +4,7 @@
 //! The table is built at compile time with integer arithmetic only (a
 //! Taylor series in Q48), so no platform's math library is ever consulted.
 
-use crate::fx::{Fx, Vec2};
+use crate::fx::{Fx, Vec3};
 
 pub type Angle = u16;
 
@@ -61,10 +61,22 @@ pub fn cos(a: Angle) -> Fx {
     sin(a.wrapping_add(QUARTER_TURN))
 }
 
-/// Unit vector for a heading.
+/// Steepest climb or dive a hull can hold, about 80 degrees. Keeping the
+/// bow off the vertical keeps yaw well defined.
+pub const PITCH_LIMIT: i16 = 14563;
+
+/// Unit vector along the bow for a facing: `yaw` turns about the vertical
+/// axis, `pitch` raises (positive) or lowers the bow.
 #[inline]
-pub fn dir(a: Angle) -> Vec2 {
-    Vec2::new(cos(a), sin(a))
+pub fn forward(yaw: Angle, pitch: i16) -> Vec3 {
+    let cp = cos(pitch as u16);
+    Vec3::new(cp * cos(yaw), cp * sin(yaw), sin(pitch as u16))
+}
+
+/// How far above (positive) or below the horizontal a direction points.
+#[inline]
+pub fn pitch_of(to: Vec3) -> i16 {
+    atan2(to.z, to.len_xy()) as i16
 }
 
 /// Angle of the vector (x, y). Integer binary search over the sine table;
@@ -135,7 +147,7 @@ mod tests {
     fn atan2_round_trip() {
         for step in 0..4096u32 {
             let a = (step << 4) as Angle;
-            let d = dir(a);
+            let d = forward(a, 0);
             let back = atan2(d.y, d.x);
             let err = (back.wrapping_sub(a) as i16).unsigned_abs();
             assert!(err <= 32, "angle {a} came back as {back}");
@@ -144,5 +156,25 @@ mod tests {
         assert_eq!(atan2(Fx::ONE, Fx::ZERO), QUARTER_TURN);
         assert_eq!(atan2(Fx::ZERO, -Fx::ONE), HALF_TURN);
         assert_eq!(atan2(-Fx::ONE, Fx::ZERO), 49152);
+    }
+
+    #[test]
+    fn facing_in_three_dimensions() {
+        let up = forward(0, QUARTER_TURN as i16);
+        assert_eq!((up.x.0, up.y.0, up.z.0), (0, 0, 65536));
+        let down_left = forward(HALF_TURN, -8192);
+        assert!(down_left.x.0 < 0 && down_left.z.0 < 0 && down_left.y.0 == 0);
+        // Every facing is a unit vector to within table rounding.
+        for yaw in (0..65536u32).step_by(997) {
+            for pitch in [-14000i16, -5000, 0, 3000, 14000] {
+                let f = forward(yaw as Angle, pitch);
+                let err = (f.len().0 - 65536).abs();
+                assert!(err <= 3, "length off by {err} at yaw {yaw} pitch {pitch}");
+                let back = pitch_of(f);
+                assert!((back - pitch).abs() <= 48, "pitch {pitch} came back as {back}");
+            }
+        }
+        assert_eq!(pitch_of(Vec3::new(Fx::ONE, Fx::ZERO, Fx::ZERO)), 0);
+        assert_eq!(pitch_of(Vec3::new(Fx::ZERO, Fx::ZERO, -Fx::ONE)), -(QUARTER_TURN as i16));
     }
 }

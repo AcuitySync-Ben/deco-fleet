@@ -7,7 +7,7 @@
 use crate::fx::Fx;
 
 /// Ruleset version of this simulation core. Bump on any behaviour change.
-pub const SIM_VERSION: u16 = 0;
+pub const SIM_VERSION: u16 = 1;
 
 pub const TICKS_PER_SECOND: u32 = 20;
 /// A state hash is produced every this many ticks.
@@ -42,14 +42,21 @@ pub struct ClassStats {
     pub proj_speed: Fx,
     /// Projectile lifetime in ticks.
     pub proj_ttl: u16,
-    /// Max aim error either side, in binary-angle units.
+    /// Max aim error either side, in binary-angle units, applied
+    /// separately to bearing and elevation.
     pub spread: u16,
+    /// Firing arc, as the least cosine of the angle between the bow and
+    /// the target: 1 is dead ahead only, 0 the forward half, -1 all round.
+    pub arc_cos: Fx,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tuning {
-    /// The map is a square from -map_half to +map_half on both axes.
+    /// The battle space is a box: -map_half to +map_half on the two
+    /// horizontal axes,
     pub map_half: i32,
+    /// and -map_half_z to +map_half_z vertically.
+    pub map_half_z: i32,
     /// An AI admiral issues orders once per this many ticks.
     pub ai_period: u16,
     /// Indexed by ship class: [flagship, escort].
@@ -60,6 +67,7 @@ impl Tuning {
     pub const fn standard() -> Tuning {
         Tuning {
             map_half: 4000,
+            map_half_z: 1000,
             ai_period: 40,
             classes: [
                 // Flagship: big, tough, slow to turn. Top speed 4/5 unit per tick.
@@ -75,6 +83,8 @@ impl Tuning {
                     proj_speed: Fx::from_int(30),
                     proj_ttl: 60,
                     spread: 200,
+                    // Cannot fire into the 60 degrees dead astern.
+                    arc_cos: Fx::from_ratio(-1, 2),
                 },
                 // Escort: lighter and handier. Top speed 2 units per tick.
                 ClassStats {
@@ -89,6 +99,8 @@ impl Tuning {
                     proj_speed: Fx::from_int(30),
                     proj_ttl: 50,
                     spread: 300,
+                    // Forward half only.
+                    arc_cos: Fx::ZERO,
                 },
             ],
         }
@@ -104,6 +116,7 @@ impl Tuning {
             c.hp = i32::MAX / 2;
             c.damage = 0;
             c.weapon_range = Fx::from_int(32000);
+            c.arc_cos = Fx::from_int(-1);
             c.cooldown = cooldown;
             c.proj_ttl = cooldown * shots_per_ship;
         }
@@ -146,6 +159,9 @@ impl MatchConfig {
         if t.map_half < 256 || t.map_half > 16384 {
             return Err("map_half out of range");
         }
+        if t.map_half_z < 64 || t.map_half_z > 4096 || t.map_half_z > t.map_half {
+            return Err("map_half_z out of range");
+        }
         if t.ai_period == 0 {
             return Err("ai_period must be at least 1");
         }
@@ -172,6 +188,9 @@ impl MatchConfig {
             }
             if c.weapon_range < zero || c.weapon_range > Fx::from_int(65536) {
                 return Err("weapon range out of range");
+            }
+            if c.arc_cos < Fx::from_int(-1) || c.arc_cos > Fx::ONE {
+                return Err("firing arc must be between -1 and 1");
             }
             if c.turn_rate > 16384 || c.spread > 16384 {
                 return Err("turn rate and spread must be at most a quarter turn");

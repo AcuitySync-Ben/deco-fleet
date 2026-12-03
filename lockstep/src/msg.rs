@@ -13,7 +13,7 @@ pub fn wire_hash(h: &StateHash) -> WireHash {
     w
 }
 
-pub const PROTO_VERSION: u16 = 0;
+pub const PROTO_VERSION: u16 = 1;
 /// Most orders one player may issue in one tick. Extra orders wait.
 pub const MAX_ORDERS_PER_TICK: usize = 32;
 pub const MAX_PLAYERS: usize = 16;
