@@ -37,7 +37,35 @@ Every seat is played by an AI admiral; this program tests the network,
 not the game. Each machine prints its result and saves the match record.
 ";
 
+/// Ask the operating system not to put the computer to sleep, or turn the
+/// screen off, from idleness while a match runs. A sleeping machine drops
+/// out of the match. The request ends when the program exits. It cannot
+/// stop a sleep the person asks for (closing the lid, the power button).
+#[cfg(windows)]
+fn keep_awake() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetThreadExecutionState(flags: u32) -> u32;
+    }
+    const ES_CONTINUOUS: u32 = 0x8000_0000;
+    const ES_SYSTEM_REQUIRED: u32 = 0x0000_0001;
+    const ES_DISPLAY_REQUIRED: u32 = 0x0000_0002;
+    // SAFETY: a plain Win32 call that takes a flags word and returns the
+    // previous flags. No pointers, no memory shared with the system.
+    unsafe {
+        SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
+    }
+}
+
+/// Not implemented off Windows yet; the match still handles a sleeping
+/// machine correctly, it just cannot prevent the sleep.
+#[cfg(not(windows))]
+fn keep_awake() {}
+
 fn main() {
+    // Called on the main thread, which lives for the whole match: the
+    // request lasts as long as the thread that made it.
+    keep_awake();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
     let result: Result<(), AnyError> = runtime.block_on(async {

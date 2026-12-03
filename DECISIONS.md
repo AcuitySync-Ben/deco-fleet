@@ -33,6 +33,12 @@ a machine in a third of its cases; 4,000 cases pass. One accepted
 outcome: if the hub sleeps while other machines die, an awake machine can
 be cut off and dropped. It ends cleanly (no false "in sync").
 
+**Keep awake** (Ben's request). On Windows `deco-net` asks the system not
+to idle-sleep or blank the screen while it runs (`SetThreadExecutionState`,
+one small `unsafe` call in the `p2p` crate; the simulation crate still
+forbids `unsafe`). It cannot stop a lid close or the power button. Mac
+and Linux: not yet. The game client will need the same.
+
 **Also learned:** Ben's router reported no UPnP gateway. Hosting from his
 house for someone on another network will need UPnP turned on in the
 router, a forwarded port, or the other person hosting. See BEN-QUEUE.md.
